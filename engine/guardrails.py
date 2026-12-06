@@ -1,0 +1,89 @@
+"""The rejection function. Hard limits a candidate or an edited payload must clear."""
+import db
+from engine import caution as caution_mod
+
+PRICE_ACTIONS = {"assign_price_list"}
+
+
+def _price(experience_id: str, kind: str) -> dict | None:
+    return db.query_one(
+        """select max(case when p.entry_unit = 'ADULT' then p.value end) as adult,
+                  max(case when p.entry_unit = 'CHILD' then p.value end) as child
+             from spreeblick.price_lists pl
+             join spreeblick.prices p on p.price_list_id = pl.id
+            where pl.experience_id = %(e)s::uuid and pl.kind = %(k)s""",
+        {"e": experience_id, "k": kind},
+    )
+
+
+def _limits(experience_id: str) -> dict:
+    return db.query_one(
+        """select floor_price, max_move_pct, caution, excluded_from_automation,
+                  operating_months, max_participants
+             from spreeblick.experiences where id = %(e)s::uuid""",
+        {"e": experience_id},
+    )
+
+
+def _reject(name: str, explanation: str) -> dict:
+    return {"ok": False, "rejected_by": name, "explanation": explanation}
+
+
+def apply_guardrails(candidate: dict, target_month: int,
+                     has_bookings: bool = False) -> dict:
+    """Return {ok: True, action} or {ok: False, rejected_by, explanation}."""
+    eid = candidate["experience_id"]
+    lim = _limits(eid)
+    if lim is None:
+        return _reject("experience_exists", f"no experience {eid}")
+
+    # 6 — excluded_from_automation
+    if lim["excluded_from_automation"]:
+        return _reject("excluded_from_automation",
+                       "the operator has excluded this experience from automation")
+
+    # 5 — operating_months
+    if target_month not in (lim["operating_months"] or []):
+        return _reject("operating_months",
+                       f"month {target_month} is not in this experience's operating months")
+
+    # 7 — a date with bookings may be repriced but not moved or cancelled
+    if has_bookings and candidate["action_type"] == "move_time":
+        return _reject("has_bookings", "this date already has bookings, so it cannot be moved")
+
+    if candidate["action_type"] in PRICE_ACTIONS:
+        kind = candidate["payload"]["target_kind"]
+        target, standard = _price(eid, kind), _price(eid, "standard")
+        if not target or target["adult"] is None:
+            return _reject("price_list_exists", f"no {kind} price list for this experience")
+
+        after, before = float(target["adult"]), float(standard["adult"])
+
+        # 1 — floor price
+        floor = float(lim["floor_price"])
+        if after < floor:
+            return _reject("floor_price",
+                           f"EUR {after:.2f} is below the EUR {floor:.2f} floor")
+
+        # 2 — maximum move, scaled by the caution share
+        allowed = float(lim["max_move_pct"]) * caution_mod.move_share(lim["caution"])
+        move = (after / before - 1) * 100
+        if abs(move) > allowed:
+            return _reject("max_move_pct",
+                           f"{move:+.2f}% exceeds the {allowed:.2f}% allowed at "
+                           f"'{lim['caution']}'")
+
+        return {"ok": True, "action": {**candidate,
+                "payload": {**candidate["payload"], "price_before": before,
+                            "price_after": after, "move_pct": round(move, 2)}}}
+
+    # 3 — sample size, already applied by rules.py, re-asserted here for an edited payload
+    if candidate.get("evidence", {}).get("n_bookings") is not None:
+        from engine.rules import thresholds
+        stored = float(thresholds(candidate["rule_code"]).get("min_bookings", 0))
+        if candidate["evidence"]["n_bookings"] < stored:
+            return _reject("min_bookings",
+                           f"{candidate['evidence']['n_bookings']} bookings is below the "
+                           f"stored minimum of {stored:.0f}")
+
+    return {"ok": True, "action": candidate}
