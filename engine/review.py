@@ -87,6 +87,35 @@ def invented_numerals(text: str, sources: list[Any]) -> list[str]:
     return sorted(set(found))
 
 
+def unjustified(selected: list[dict], dropped: list[dict]) -> list[dict]:
+    """Items carrying no justification text at all."""
+    out = []
+    for s in selected:
+        if not (s.get("reasoning") or "").strip():
+            out.append({"candidate_id": str(s.get("candidate_id")), "list": "selected",
+                        "what": "selected with no reasoning"})
+    for d in dropped:
+        if not (d.get("why") or "").strip():
+            out.append({"candidate_id": str(d.get("candidate_id")), "list": "dropped",
+                        "what": "dropped with no reason"})
+    return out
+
+
+def figureless(selected: list[dict]) -> list[str]:
+    """Selected ids whose reasoning cites no figure.
+
+    invented_numerals only fires on numerals that are present, so prose carrying none
+    ("this underperforms") satisfies every support check while saying nothing the operator
+    can check. Asking what is absent is a separate question from asking what is wrong.
+    """
+    out = []
+    for s in selected:
+        text = _CLOCK.sub(" ", s.get("reasoning") or "")
+        if not _NUMERAL.search(text):
+            out.append(str(s.get("candidate_id")))
+    return sorted(out)
+
+
 # The operator configured the season map; applying it is not a judgement call.
 NON_DISCRETIONARY = {"season_baseline"}
 
@@ -121,6 +150,12 @@ def check(candidates: list[dict], response: dict,
     for a in altered_payloads(candidates, selected):
         problems.append({"kind": "altered_payload", **a,
                          "what": "payload differs from the candidate's"})
+
+    for u in unjustified(selected, dropped):
+        problems.append({"kind": "unjustified", **u})
+    for cid in figureless(selected):
+        problems.append({"kind": "no_figure_cited", "candidate_id": cid,
+                         "what": "reasoning cites no figure; name the number it rests on"})
 
     for cid in wrongly_dropped(candidates, dropped):
         problems.append({"kind": "dropped_non_discretionary", "candidate_id": cid,

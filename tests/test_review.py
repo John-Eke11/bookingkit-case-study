@@ -210,3 +210,42 @@ def test_a_discretionary_candidate_may_still_be_dropped():
     r = _resp([{"candidate_id": "s1", "reasoning": "High season, EUR 22 to EUR 25."}],
               [{"candidate_id": "q1", "why": "the season rise supersedes it this cycle"}])
     assert review.check(cands, r)["ok"]
+
+
+# --- omission: the checks that ask what is absent, not what is wrong ---
+
+C2_DROPPED = [{"candidate_id": "c2", "why": "waits a cycle"}]
+
+
+def _kinds(out):
+    return {p["kind"] for p in out["problems"]}
+
+
+def test_reasoning_with_no_figure_is_rejected():
+    r = _resp([{"candidate_id": "c1", "reasoning": "This slot underperforms its peers."}],
+              C2_DROPPED)
+    assert _kinds(review.check(CANDS, r)) == {"no_figure_cited"}
+
+
+def test_a_clock_time_alone_is_not_a_figure():
+    r = _resp([{"candidate_id": "c1",
+                "reasoning": "The 14:00 departure is the one to move."}], C2_DROPPED)
+    assert _kinds(review.check(CANDS, r)) == {"no_figure_cited"}
+
+
+def test_a_selection_with_no_reasoning_is_rejected():
+    r = _resp([{"candidate_id": "c1", "reasoning": "   "}], C2_DROPPED)
+    assert _kinds(review.check(CANDS, r)) == {"unjustified", "no_figure_cited"}
+
+
+def test_a_drop_with_no_reason_is_rejected():
+    r = _resp([{"candidate_id": "c1", "reasoning": "fills to 30%"}],
+              [{"candidate_id": "c2", "why": ""}])
+    out = review.check(CANDS, r)
+    assert any(p["kind"] == "unjustified" and p["list"] == "dropped"
+               for p in out["problems"])
+
+
+def test_a_figure_bearing_reasoning_still_passes():
+    r = _resp([{"candidate_id": "c1", "reasoning": "This fills to 30%."}], C2_DROPPED)
+    assert review.check(CANDS, r)["ok"]
