@@ -16,11 +16,15 @@ response:
 not scan the prose: on the 16 real readings a numeral scan flagged one that the grounder
 correctly passed ("the only slot below 50%"), while the structured comparison flagged none.
 
-An ungrounded bundle degrades to a dropped insight rather than failing the plan.
+An ungrounded bundle degrades to a dropped insight rather than failing the plan. Retries
+are also drawn from one budget shared by every bundle in the run, so the 16-way fan-out
+cannot multiply a bad day into 16 times the retries, and `quality` marks a run degraded
+when too few bundles were grounded.
 """
 from __future__ import annotations
 
 import json
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, TypedDict
 
@@ -35,6 +39,22 @@ from graphs.schemas import Figure, Reading, Verdict
 
 FORMAT_FEEDBACK = ("Your previous response did not match the required JSON structure. "
                    "Return exactly one object with the fields described.")
+
+
+class RetryBudget:
+    """Retries shared by every bundle in one run. Safe across the fan-out's threads."""
+
+    def __init__(self, total: int) -> None:
+        self.total, self.spent, self.refused = total, 0, 0
+        self._lock = threading.Lock()
+
+    def take(self) -> bool:
+        with self._lock:
+            if self.spent >= self.total:
+                self.refused += 1
+                return False
+            self.spent += 1
+            return True
 
 
 class InsightState(TypedDict, total=False):
@@ -54,13 +74,19 @@ class InsightState(TypedDict, total=False):
     reasoning: str | None
     grounded: bool
     run_id: str | None
+    budget: RetryBudget | None
 
 
 def _retry_or_stop(state: InsightState, **update: Any) -> Command:
-    """A lookup on the attempt count, not a judgement call."""
+    """A lookup on the attempt count and the run's budget, not a judgement call."""
     spent = state.get("attempt", 0) + 1
-    goto = "read" if spent <= config.VERIFIER_MAX_RETRIES else END
-    return Command(update={"attempt": spent, **update}, goto=goto)
+    if spent > config.VERIFIER_MAX_RETRIES:
+        return Command(update={"attempt": spent, **update}, goto=END)
+    budget = state.get("budget")
+    if budget is not None and not budget.take():
+        return Command(update={"attempt": spent, **update,
+                               "error": "the run's retry budget is spent"}, goto=END)
+    return Command(update={"attempt": spent, **update}, goto="read")
 
 
 def _stop(error: Exception) -> Command:
@@ -165,7 +191,8 @@ def _run_one(state: InsightState) -> dict:
             "attempts": final.get("attempt", 0) + 1}
 
 
-def build(plan: dict, run_id: str | None = None) -> list[dict]:
+def build(plan: dict, run_id: str | None = None,
+          budget: RetryBudget | None = None) -> list[dict]:
     """One insight per (experience, metric), fanned out. Ungrounded ones are dropped.
 
     A thread pool rather than LangGraph's Send: each bundle is independent, never merges
@@ -178,8 +205,27 @@ def build(plan: dict, run_id: str | None = None) -> list[dict]:
         {"experience_id": e["id"], "experience": e["title"], "metric": metric,
          "figures": figures, "extra": extra, "sources": sources,
          "attempt": 0, "feedback": None, "error": None, "grounded": False,
-         "run_id": run_id}
+         "run_id": run_id, "budget": budget}
         for e, metric, figures, extra, sources in jobs_for(plan)
     ]
     with ThreadPoolExecutor(max_workers=8) as pool:
         return list(pool.map(_run_one, states))
+
+
+def quality(insights: list[dict], budget: RetryBudget | None = None) -> dict:
+    """How much of the run's evidence survived grounding, and whether that is too little."""
+    total = len(insights)
+    grounded = sum(1 for i in insights if i.get("grounded"))
+    share = round(grounded / total, 3) if total else None
+    reasons = []
+    if share is not None and share < config.MIN_GROUNDED_SHARE:
+        reasons.append(f"only {grounded} of {total} insights were grounded; "
+                       f"the floor is {config.MIN_GROUNDED_SHARE:.0%}")
+    if budget is not None and budget.refused:
+        reasons.append(f"the retry budget of {budget.total} ran out; "
+                       f"{budget.refused} retries were refused")
+    return {"insights_total": total, "insights_grounded": grounded,
+            "grounded_share": share,
+            "retries_spent": budget.spent if budget else None,
+            "retry_budget": budget.total if budget else None,
+            "degraded": bool(reasons), "reasons": reasons}

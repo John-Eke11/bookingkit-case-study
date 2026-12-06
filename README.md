@@ -273,6 +273,44 @@ uvicorn main:app --reload
 `ALLOWED_ORIGINS` fails closed: unset means no browser origin is allowed. `/docs` has the
 full surface.
 
+## Operating it
+
+Guardrails on spend and quality, all enforced in code and configured by environment:
+
+| Guardrail | Default | What happens |
+|---|---|---|
+| `SPREEBLICK_MAX_PLAN_RUNS_PER_DAY` | 20 | runs started in the last 24 hours, all months together. Past it, `generate-plan` answers 429 `rate_limited` with `Retry-After`. Joining a run already in flight is free and never refused. `0` stops generation, which is the switch to pull if spend needs to stop without a deploy |
+| `SPREEBLICK_MAX_RETRIES_PER_PLAN` | 8 | insight retries shared by all 16 bundles of one run. A bundle that wants a retry after it is spent stops ungrounded |
+| `SPREEBLICK_MIN_GROUNDED_SHARE` | 0.75 | a run with fewer grounded insights, or one that ran out of retries, is saved with `quality.degraded = true` and its reasons |
+| one live apply per plan item | | `apply-plan` takes a lock per plan, and a partial unique index on `audit_log` refuses a second live apply of an item; a duplicate is reported as `already_applied` |
+
+Every run records `versions`: a 12-character hash of each role's prompt and each role's
+model. A change in quality can be traced to the prompt or model change behind it.
+
+Every model call, failed ones included, is a `model_calls` row; a failure carries its
+error, such as `ClientError:ThrottlingException`. The evals do not write to it, so it
+describes production only. `GET /api/ops/metrics?days=7` summarises runs by status with
+their degraded count and grounded share, calls by role with error rate and p50/p95
+latency, errors by kind, and the day's use of the run cap.
+
+Schema changes live in `migrations/` and are applied with `psql -f`.
+
+### Runbook
+
+- **Runs are degraded.** `quality.reasons` says which: too few grounded insights, or the
+  retry budget ran out. Compare `versions` with the last good run. A changed prompt hash
+  points at the prompt (run `python -m eval.gate`); a changed model, or none, points at
+  the model. `model_calls.error` shows whether calls failed or were merely rejected.
+- **Calls are throttled or failing.** `/api/ops/metrics` `errors` groups them by kind.
+  Throttling is a Bedrock quota ceiling, so retrying immediately does not help; lower
+  `SPREEBLICK_MAX_PLAN_RUNS_PER_DAY` until it clears.
+- **Spend needs to stop now.** Set `SPREEBLICK_MAX_PLAN_RUNS_PER_DAY=0` on Render. Reads,
+  decisions, apply and revert keep working; only new runs are refused.
+- **A bad change was applied.** `POST /api/revert-action` with the audit row from
+  `GET /api/audit-log`. Future dates are restored; past ones stand and are reported.
+- **A deploy is bad.** The smoke workflow fails when the new commit does not serve. Revert
+  the commit on `main`, or roll back to the previous deploy from the Render dashboard.
+
 ## Measured cost and latency
 
 Per plan: 16 reader calls plus retries, 16 grounder calls plus retries, 1-2 planner, 1-2

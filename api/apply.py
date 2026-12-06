@@ -1,6 +1,7 @@
 """Decisions, the apply path and revert (§6). Writes happen only after an explicit decision."""
 from __future__ import annotations
 
+import psycopg
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
@@ -114,7 +115,17 @@ def _is_stale(item: dict) -> str | None:
 
 @router.post("/apply-plan")
 def apply_plan(body: Apply) -> dict:
-    """Applies each approved item on its own. One refusal does not block the rest."""
+    """Applies each approved item on its own. One refusal does not block the rest.
+
+    One apply per plan at a time: a second call waits, then finds the items already
+    applied. The unique index on audit_log refuses a second live apply of an item even
+    if the lock is bypassed.
+    """
+    with db.advisory_lock("apply_plan", body.plan_id):
+        return _apply_pending(body)
+
+
+def _apply_pending(body: Apply) -> dict:
     items = _pending_items(body.plan_id)
     if not items:
         raise HTTPException(409, {
@@ -136,6 +147,9 @@ def apply_plan(body: Apply) -> dict:
         except StalePlan as e:
             refused.append({"plan_item_id": str(item["id"]), "reason": e.code,
                             "detail": str(e)})
+        except psycopg.errors.UniqueViolation:
+            refused.append({"plan_item_id": str(item["id"]), "reason": "already_applied",
+                            "detail": "this item already has a live applied change"})
         else:
             applied.append({"plan_item_id": str(item["id"]),
                             "action": item["action_type"], **out})

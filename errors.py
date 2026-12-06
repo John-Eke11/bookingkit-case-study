@@ -26,6 +26,18 @@ class GuardrailRejection(Exception):
         super().__init__(f"{rejected_by}: {explanation}")
 
 
+class RateLimited(Exception):
+    """The daily cap on paid runs is reached."""
+
+    code = "rate_limited"
+
+    def __init__(self, limit: int, retry_after: int):
+        self.limit, self.retry_after = limit, retry_after
+        super().__init__(f"{limit} plan runs have started in the last 24 hours, the most "
+                         f"allowed; the next can start in about "
+                         f"{max(1, retry_after // 60)} minutes")
+
+
 class StalePlan(Exception):
     """Configuration changed since the plan item was generated."""
 

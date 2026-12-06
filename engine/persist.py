@@ -6,6 +6,7 @@ import psycopg
 import config
 import db
 import metrics
+from errors import RateLimited
 
 # plan_items.action_type is constrained to these three; add_exposure is not legal.
 LEGAL_ACTIONS = {"assign_price_list", "move_time", "set_quota"}
@@ -44,30 +45,60 @@ def sweep_stale() -> int:
 def start(target_year: int, target_month: int) -> dict:
     """Claim the month, or return the run already holding it.
 
-    The partial unique index is the invariant; a check-then-insert races two callers.
+    Joining a run in flight is free, so only a new run counts against the daily cap. The
+    partial unique index is the invariant for one run per month; the lock serialises the
+    count with the insert.
     """
     sweep_stale()
     base_year, month = db.baseline_for(target_year, target_month)
     params = {**db.VENDOR,
               "t": db.month_start(target_year, target_month),
               "b": db.month_start(base_year, month)}
-    try:
-        row = db.execute(
-            """insert into spreeblick.plan_runs (vendor_id, target_month, baseline_month)
-               values (%(vendor)s::uuid, %(t)s::date, %(b)s::date)
-               returning id, status, target_month, baseline_month, started_at""",
-            params,
-        )[0]
-        return {**row, "already_running": False}
-    except psycopg.errors.UniqueViolation:
-        row = db.query_one(
-            """select id, status, target_month, baseline_month, started_at
-                 from spreeblick.plan_runs
-                where vendor_id = %(vendor)s::uuid and target_month = %(t)s::date
-                  and status = 'generating'""",
-            params,
-        )
-        return {**row, "already_running": True}
+    with db.advisory_lock("plan_runs", config.VENDOR_ID):
+        running = _in_flight(params)
+        if running:
+            return {**running, "already_running": True}
+        _check_daily_cap()
+        try:
+            row = db.execute(
+                """insert into spreeblick.plan_runs
+                     (vendor_id, target_month, baseline_month, versions)
+                   values (%(vendor)s::uuid, %(t)s::date, %(b)s::date, %(v)s::jsonb)
+                   returning id, status, target_month, baseline_month, started_at""",
+                {**params, "v": db.json_dumps(_versions())},
+            )[0]
+            return {**row, "already_running": False}
+        except psycopg.errors.UniqueViolation:
+            return {**_in_flight(params), "already_running": True}
+
+
+def _in_flight(params: dict) -> dict | None:
+    return db.query_one(
+        """select id, status, target_month, baseline_month, started_at
+             from spreeblick.plan_runs
+            where vendor_id = %(vendor)s::uuid and target_month = %(t)s::date
+              and status = 'generating'""",
+        params,
+    )
+
+
+def _check_daily_cap() -> None:
+    row = db.query_one(
+        """select count(*) as n,
+                  extract(epoch from min(started_at) + interval '24 hours' - now())::int
+                    as retry_after
+             from spreeblick.plan_runs
+            where vendor_id = %(vendor)s::uuid and started_at > now() - interval '24 hours'""",
+        db.VENDOR,
+    )
+    if row["n"] >= config.MAX_PLAN_RUNS_PER_DAY:
+        raise RateLimited(config.MAX_PLAN_RUNS_PER_DAY,
+                          max(60, row["retry_after"] or 24 * 3600))
+
+
+def _versions() -> dict:
+    from graphs import llm
+    return llm.versions()
 
 
 def fail(run_id: str, error: str) -> None:
@@ -118,7 +149,8 @@ def _date_ids(candidate: dict, target_year: int, target_month: int) -> list[str]
     return sorted(set(out))
 
 
-def finish(run_id: str, plan: dict, insights: list[dict], result: dict) -> dict:
+def finish(run_id: str, plan: dict, insights: list[dict], result: dict,
+           quality: dict | None = None) -> dict:
     """Write plans, plan_insights and plan_items, then close the run. One transaction."""
     target, base = plan["target"], plan["baseline"]
     by_id = {c["candidate_id"]: c for c in plan["candidates"]}
@@ -175,10 +207,11 @@ def finish(run_id: str, plan: dict, insights: list[dict], result: dict) -> dict:
             """update spreeblick.plan_runs
                   set status = 'done', finished_at = now(), plan_id = %(pid)s::uuid,
                       dropped = %(d)s::jsonb, review_status = %(rs)s,
-                      review_problems = %(rp)s::jsonb
+                      review_problems = %(rp)s::jsonb, quality = %(q)s::jsonb
                 where id = %(id)s::uuid""",
             {"id": run_id, "pid": plan_id, "d": db.json_dumps(dropped),
-             "rs": result["review_status"], "rp": db.json_dumps(result["review_problems"])},
+             "rs": result["review_status"], "rp": db.json_dumps(result["review_problems"]),
+             "q": db.json_dumps(quality or {})},
         )
 
     return {"plan_id": plan_id, "items": len(selected), "dropped": len(dropped)}

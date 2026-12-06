@@ -306,3 +306,69 @@ def test_one_client_serves_every_call_to_the_same_binding():
     a = llm._runnable("m", "reader", Reading, False)
     b = llm._runnable("m", "reader", Reading, False)
     assert a is b
+
+
+# --- the run's retry budget and quality -----------------------------------
+
+def test_a_retry_is_refused_once_the_run_budget_is_spent(monkeypatch):
+    monkeypatch.setattr("config.VERIFIER_MAX_RETRIES", 2)
+    budget = insights.RetryBudget(1)
+    assert insights._retry_or_stop({"attempt": 0, "budget": budget}).goto == "read"
+    stopped = insights._retry_or_stop({"attempt": 0, "budget": budget})
+    assert stopped.goto == END
+    assert "budget" in stopped.update["error"]
+    assert (budget.spent, budget.refused) == (1, 1)
+
+
+def test_the_per_bundle_bound_applies_before_the_budget(monkeypatch):
+    monkeypatch.setattr("config.VERIFIER_MAX_RETRIES", 0)
+    budget = insights.RetryBudget(5)
+    assert insights._retry_or_stop({"attempt": 0, "budget": budget}).goto == END
+    assert budget.spent == 0
+
+
+def test_the_budget_is_shared_safely_across_threads():
+    from concurrent.futures import ThreadPoolExecutor
+
+    budget = insights.RetryBudget(8)
+    with ThreadPoolExecutor(16) as pool:
+        granted = sum(pool.map(lambda _: budget.take(), range(100)))
+    assert (granted, budget.spent, budget.refused) == (8, 8, 92)
+
+
+def test_the_fan_out_stops_retrying_when_the_budget_runs_out(monkeypatch):
+    monkeypatch.setattr("config.VERIFIER_MAX_RETRIES", 2)
+    calls = []
+
+    def reader_always_wrong(role, schema, messages, **kw):
+        calls.append(role)
+        if role == "reader":
+            return Reading(reasoning="r", figures_used=[{"name": "x", "value": 0.5}],
+                           reading="Fill is 50%.")
+        raise AssertionError("an invented figure never reaches the grounder")
+
+    _stub(monkeypatch, reader_always_wrong)
+    budget = insights.RetryBudget(3)
+    states = [_bundle(budget=budget) for _ in range(4)]
+    finals = [insights._run_one(st) for st in states]
+
+    assert budget.spent == 3
+    assert len(calls) == 4 + 3
+    assert not any(f["grounded"] for f in finals)
+
+
+@pytest.mark.parametrize("grounded, total, degraded", [(12, 16, False), (11, 16, True)])
+def test_a_run_below_the_grounding_floor_is_degraded(monkeypatch, grounded, total, degraded):
+    monkeypatch.setattr("config.MIN_GROUNDED_SHARE", 0.75)
+    ins = [{"grounded": i < grounded} for i in range(total)]
+    q = insights.quality(ins, insights.RetryBudget(8))
+    assert q["degraded"] is degraded
+    assert q["insights_grounded"] == grounded
+
+
+def test_a_run_that_ran_out_of_retries_is_degraded():
+    budget = insights.RetryBudget(0)
+    budget.take()
+    q = insights.quality([{"grounded": True}], budget)
+    assert q["degraded"] is True
+    assert "budget" in q["reasons"][0]

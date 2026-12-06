@@ -4,6 +4,7 @@ from __future__ import annotations
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
 from pydantic import BaseModel
 
+import config
 import db
 from engine import persist, pipeline
 from graphs import insights, recommend
@@ -20,9 +21,10 @@ def _generate(run_id: str, year: int, month: int) -> None:
     """Runs after the response is sent. A dead worker is caught by the stale sweep."""
     try:
         plan = pipeline.build(year, month)
-        ins = insights.build(plan, run_id=run_id)
+        budget = insights.RetryBudget(config.MAX_RETRIES_PER_PLAN)
+        ins = insights.build(plan, run_id=run_id, budget=budget)
         result = recommend.run(plan, ins, run_id=run_id)
-        persist.finish(run_id, plan, ins, result)
+        persist.finish(run_id, plan, ins, result, insights.quality(ins, budget))
     except Exception as e:  # noqa: BLE001
         persist.fail(run_id, f"{type(e).__name__}: {e}")
 
@@ -53,7 +55,8 @@ def plan_run(run_id: str = Query(...)) -> dict:
     persist.sweep_stale()
     row = db.query_one(
         """select id, status, target_month, baseline_month, plan_id, review_status,
-                  review_problems, dropped, error, started_at, finished_at
+                  review_problems, dropped, error, quality, versions, started_at,
+                  finished_at
              from spreeblick.plan_runs where id = %(id)s::uuid""",
         {"id": run_id},
     )

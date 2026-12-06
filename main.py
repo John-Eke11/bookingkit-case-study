@@ -8,8 +8,8 @@ from fastapi.responses import JSONResponse
 
 import config
 import db
-from api import apply, dashboard, experiences, goals, history, plan
-from errors import GuardrailRejection, OutOfRange, StalePlan
+from api import apply, dashboard, experiences, goals, history, ops, plan
+from errors import GuardrailRejection, OutOfRange, RateLimited, StalePlan
 
 
 @asynccontextmanager
@@ -48,6 +48,13 @@ def _guardrail(_: Request, exc: GuardrailRejection) -> JSONResponse:
     })
 
 
+@app.exception_handler(RateLimited)
+def _rate_limited(_: Request, exc: RateLimited) -> JSONResponse:
+    return JSONResponse(status_code=429, headers={"Retry-After": str(exc.retry_after)},
+                        content={"error": exc.code, "detail": str(exc),
+                                 "limit": exc.limit, "retry_after_seconds": exc.retry_after})
+
+
 @app.exception_handler(StalePlan)
 def _stale(_: Request, exc: StalePlan) -> JSONResponse:
     return JSONResponse(status_code=409, content={"error": exc.code, "detail": str(exc)})
@@ -59,6 +66,7 @@ app.include_router(goals.router)
 app.include_router(experiences.router)
 app.include_router(plan.router)
 app.include_router(apply.router)
+app.include_router(ops.router)
 
 
 @app.get("/health")

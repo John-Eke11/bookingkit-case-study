@@ -40,6 +40,11 @@ def _item(action_type: str) -> dict:
     return row
 
 
+def _another_change(item: dict) -> dict:
+    """The same change on the same dates, not tied to this plan item."""
+    return {**item, "id": None}
+
+
 def _dates(date_ids: list[str]) -> dict:
     return {r["id"]: (r["price_list_id"], r["start_at"]) for r in db.query(
         """select id, price_list_id, start_at from spreeblick.dates
@@ -83,7 +88,7 @@ def test_reverting_a_quota_change_on_dates_that_already_had_one(rollback_db):
     original = _allocations(item["experience_id"])
     first = _apply(item)
     after_first = _allocations(item["experience_id"])
-    second = _apply(item)
+    second = _apply(_another_change(item))
 
     writes.revert_action(second["audit_log_id"], REASON)
     assert _allocations(item["experience_id"]) == after_first
@@ -97,7 +102,7 @@ def test_reverting_one_quota_change_leaves_another_on_the_same_dates(rollback_db
     original = _allocations(item["experience_id"])
     first = _apply(item)
     first_rows = _allocations(item["experience_id"]) - original
-    _apply(item)
+    _apply(_another_change(item))
     both = _allocations(item["experience_id"])
 
     writes.revert_action(first["audit_log_id"], REASON)
@@ -222,3 +227,50 @@ def test_a_revert_leaves_departures_already_past_as_they_are(rollback_db, monkey
     assert all(now[d] == applied[d] for d in past)
     assert all(now[d] == before[d] for d in future)
     assert (result["dates_restored"], result["dates_left_as_is"]) == (len(future), len(past))
+
+
+# --- one live apply per item ----------------------------------------------
+
+def test_the_database_refuses_a_second_live_apply_of_one_item(rollback_db):
+    import psycopg
+
+    item = _item("assign_price_list")
+    _apply(item)
+    with pytest.raises(psycopg.errors.UniqueViolation):
+        _apply(item)
+
+
+def test_an_item_can_be_applied_again_after_its_revert(rollback_db):
+    item = _item("assign_price_list")
+    writes.revert_action(_apply(item)["audit_log_id"], REASON)
+    assert _apply(item)["dates_changed"] > 0
+
+
+def test_a_duplicate_apply_is_reported_as_already_applied(rollback_db, monkeypatch):
+    from api import apply as apply_api
+
+    item = {**_item("set_quota"), "decision": "approved"}
+    monkeypatch.setattr(apply_api, "_pending_items", lambda plan_id: [item, item])
+    out = apply_api.apply_plan(apply_api.Apply(plan_id="p"))
+
+    assert len(out["applied"]) == 1
+    assert [r["reason"] for r in out["refused"]] == ["already_applied"]
+
+
+def test_apply_holds_a_lock_per_plan(rollback_db, monkeypatch):
+    from contextlib import contextmanager
+
+    from api import apply as apply_api
+
+    taken = []
+
+    @contextmanager
+    def lock(namespace, key):
+        taken.append((namespace, key))
+        yield
+
+    monkeypatch.setattr(db, "advisory_lock", lock)
+    monkeypatch.setattr(apply_api, "_pending_items", lambda plan_id: [])
+    with pytest.raises(Exception):
+        apply_api.apply_plan(apply_api.Apply(plan_id="plan-1"))
+    assert taken == [("apply_plan", "plan-1")]

@@ -13,8 +13,11 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import config  # noqa: E402
 import db  # noqa: E402
 from graphs import llm  # noqa: E402
+from graphs import telemetry  # noqa: E402
 from graphs.insights import grounder_input  # noqa: E402
 from graphs.schemas import Verdict, VerdictWithReasoning  # noqa: E402
+
+telemetry.ENABLED = False
 
 CASES = pathlib.Path(__file__).parent / "grounding.json"
 PROMPT = pathlib.Path(__file__).parent.parent / "prompts" / "grounder.md"

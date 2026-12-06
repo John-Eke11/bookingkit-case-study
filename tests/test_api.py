@@ -113,3 +113,21 @@ def test_a_write_against_nothing_is_refused_with_a_code(rollback_db, path, body,
     resp = client.post(path, json=body)
     assert resp.status_code == status
     assert error_code(resp) == code
+
+
+# --- operating metrics ----------------------------------------------------
+
+@pytest.mark.db
+def test_ops_metrics_report_runs_calls_errors_and_the_cap():
+    resp = client.get("/api/ops/metrics", params={"days": 7})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert {"runs", "model_calls", "errors", "daily_cap", "thresholds"} <= set(body)
+    assert {"used", "limit"} <= set(body["daily_cap"])
+    for row in body["model_calls"]:
+        assert {"role", "model_id", "calls", "errors", "error_rate", "p50_ms"} <= set(row)
+
+
+def test_ops_metrics_bound_the_window():
+    assert client.get("/api/ops/metrics", params={"days": 0}).status_code == 422
+    assert client.get("/api/ops/metrics", params={"days": 91}).status_code == 422

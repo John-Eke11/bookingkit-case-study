@@ -60,6 +60,13 @@ MAX_RETRIES_PER_PLAN = _non_negative_int("SPREEBLICK_MAX_RETRIES_PER_PLAN", "8")
 MAX_REVIEW_ROUNDS = _non_negative_int("SPREEBLICK_MAX_REVIEW_ROUNDS", "1")
 PLAN_RUN_STALE_MINUTES = _non_negative_int("SPREEBLICK_PLAN_RUN_STALE_MINUTES", "10")
 
+# generate-plan is public and every run is paid. Runs started in the last 24 hours, all
+# months together; 0 stops generation entirely.
+MAX_PLAN_RUNS_PER_DAY = _non_negative_int("SPREEBLICK_MAX_PLAN_RUNS_PER_DAY", "20")
+
+# A run whose share of grounded insights falls below this is marked degraded.
+MIN_GROUNDED_SHARE = float(os.getenv("SPREEBLICK_MIN_GROUNDED_SHARE", "0.75"))
+
 # --- CORS ---------------------------------------------------------------
 # Fails closed: unset means no browser origin allowed.
 ALLOWED_ORIGINS = [o.strip() for o in os.getenv("ALLOWED_ORIGINS", "").split(",") if o.strip()]
