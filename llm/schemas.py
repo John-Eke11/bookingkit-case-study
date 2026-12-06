@@ -1,14 +1,4 @@
 """Pydantic boundaries for every model call.
-
-Three rules hold across all of them, each one measured rather than assumed:
-
-- `reasoning` is declared first. Structured output is generated in field order, so a
-  reasoning field placed last is written after the decision and can only justify it.
-- No open `dict` fields. Bedrock's strict json_schema path returns `{}` for a mapping
-  with open keys, silently losing the figures; a list of named values survives.
-- Every classification is a Literal. Left as free text, GLM-5 named the same defect
-  `false_negative`, `insufficient_justification` and `logic_mismatch` across three runs,
-  which no eval can match on.
 """
 from __future__ import annotations
 
