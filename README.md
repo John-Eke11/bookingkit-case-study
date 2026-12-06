@@ -133,6 +133,7 @@ Component evals for what can be specified up front:
 ```bash
 python eval/run.py            # grounder: 28/28
 python eval/run_reviewer.py   # reviewer: 9/9
+python -m eval.gate            # both, 5 repeats, against eval/thresholds.json
 pytest                        # 124 tests, no models, no network
 ```
 
@@ -155,6 +156,38 @@ summary as a claim (1/5), moving the summary after the items (2/5), dropping the
 judge on the drop alone reached 5/10. None was adopted. The reliable guardrail for a drop
 is the operator, so the approval UI should show dropped candidates with a way to restore
 them.
+
+### The eval gate
+
+`python -m eval.gate` runs both evals five times, decides each case by majority, and
+compares the voted results with `eval/thresholds.json`. A model at temperature 0 still
+varies between calls; on the 2026-12-06 baseline the reviewer scored anywhere from 7 to 9 of
+9 on identical input, so a single run can neither pass nor fail a change honestly.
+
+| | accuracy | bad cases let through | sound cases rejected |
+|---|---|---|---|
+| grounder | at least 96% (27/28) | 0 | at most 1 |
+| reviewer | at least 77% (7/9) | 0 outside `known_weak` | 0 |
+
+`known_weak` names the three reviewer cases that pass only about half the time today
+(`two-actions-against-each-other` 4/9, `drop-dependent-because-fill-is-high` 4/9,
+`drop-justified-by-a-restatement` 7/9). They are reported on every run and count toward
+accuracy, so losing all three fails the gate, but one bad draw does not. Every other case
+must pass. Taking a case off the list raises the bar; adding one needs a measured reason.
+
+The gate was checked against a deliberate regression: with the advice and invented-dimension
+rules deleted from the grounder prompt it scored 24/28 and failed, naming the four cases
+it waved through.
+
+Where it runs:
+
+- **pre-push hook** (`.githooks/pre-push`, enable with `git config core.hooksPath .githooks`):
+  unit tests on every push, and the gate when prompts, graphs, evals, the engine or config
+  changed. A failing gate blocks the push.
+- **GitHub Actions** (`.github/workflows/ci.yml`): unit tests, then the gate, on every push.
+  Needs `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` repository secrets.
+- **Render** deploys `main` only after those checks pass (Auto-Deploy: *After CI checks
+  pass*), so a change below threshold is never served.
 
 ### Deterministic checks run before the model reviewer
 
@@ -224,7 +257,7 @@ field order is a design decision and not cosmetics.
 ## What is not here
 
 No authentication — the service is unauthenticated by design for the demo and should not be
-treated as deployable as-is. No CI. The `analyze` workflow's grounder and eval exist but the
+treated as deployable as-is. The `analyze` workflow's grounder and eval exist but the
 endpoint is not mounted. Operator notes are seeded but unread: they drove date exclusions,
 and neither candidate model honoured them reliably enough to ship, so they were removed
 rather than left half-working. Bringing them back needs a check for omission rather than

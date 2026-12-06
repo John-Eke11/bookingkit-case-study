@@ -12,14 +12,15 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import config  # noqa: E402
 import db  # noqa: E402
 from graphs import llm  # noqa: E402
-from graphs.recommend import _for_review  # noqa: E402
+from graphs.recommend import reviewer_input  # noqa: E402
 from graphs.schemas import Review  # noqa: E402
 
 CASES = pathlib.Path(__file__).parent / "reviewer.json"
 PROMPT = pathlib.Path(__file__).parent.parent / "prompts" / "reviewer.md"
 
 
-def run(model: str | None = None) -> int:
+def evaluate(model: str | None = None) -> tuple[list[dict], dict]:
+    """One pass over the cases. Returns per-case results and token/latency totals."""
     doc = json.loads(CASES.read_text())
     shared, cases = doc["shared"], doc["cases"]
     system = PROMPT.read_text()
@@ -28,13 +29,11 @@ def run(model: str | None = None) -> int:
 
     results, tokens, latency = [], {"in": 0, "out": 0}, []
     for c in cases:
-        payload = {"CANDIDATES": c["CANDIDATES"], "INSIGHTS": c["INSIGHTS"],
-                   "GOALS": c["GOALS"],
-                   "SEASON": shared["SEASON"], "PLAN": _for_review(c["PLAN"])}
+        user = reviewer_input({**c, "SEASON": shared["SEASON"]}, c["PLAN"])
         t0 = time.monotonic()
         try:
             out = llm.invoke("reviewer", Review,
-                             [("system", system), ("human", json.dumps(payload, indent=2))],
+                             [("system", system), ("human", user)],
                              include_raw=True)
             latency.append(int((time.monotonic() - t0) * 1000))
             if out["parsing_error"] is not None or out["parsed"] is None:
@@ -53,6 +52,13 @@ def run(model: str | None = None) -> int:
         except Exception as e:  # noqa: BLE001
             ok, got, err = False, "error", str(e)[:90]
         results.append({**c, "ok": ok, "got": got, "error": err})
+
+    return results, {"tokens": tokens, "latency": latency}
+
+
+def run(model: str | None = None) -> int:
+    results, stats = evaluate(model)
+    tokens, latency = stats["tokens"], stats["latency"]
 
     missed = [r for r in results if not r["ok"] and r["expect_kind"]]
     false_alarms = [r for r in results if not r["ok"] and not r["expect_kind"]]

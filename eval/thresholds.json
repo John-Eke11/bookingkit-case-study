@@ -1,0 +1,23 @@
+{
+  "repeats": 5,
+  "grounder": {
+    "min_accuracy": 0.96,
+    "max_missed": 0,
+    "max_false_alarms": 1,
+    "known_weak": []
+  },
+  "reviewer": {
+    "min_accuracy": 0.77,
+    "max_missed": 0,
+    "max_false_alarms": 0,
+    "known_weak": [
+      "two-actions-against-each-other",
+      "drop-dependent-because-fill-is-high",
+      "drop-justified-by-a-restatement"
+    ]
+  },
+  "baseline_2026_12_06": {
+    "grounder": "per run 27-28/28 over 6 runs; nearly-sold-out-at-096 over-strict in 3/6",
+    "reviewer": "per run 7-9/9 over 9 runs; per case: two-actions 4/9, fill-is-high 4/9, restatement 7/9, all others 9/9"
+  }
+}

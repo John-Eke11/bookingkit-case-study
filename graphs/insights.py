@@ -102,14 +102,19 @@ def _check(state: InsightState) -> Command:
         "number in the reading."))
 
 
+def grounder_input(sources: list[Any], narrative: str | None) -> str:
+    """The grounder's whole input. The eval builds it with this function too."""
+    return json.dumps({"SOURCE_VALUES": sources, "NARRATIVE": narrative},
+                      indent=2, default=str)
+
+
 def _ground(state: InsightState) -> Command:
     """Judge the narrative the operator will read, against the bundle alone.
 
     Neither the reader's reasoning nor its own list of figures crosses: the grounder judges
     the artifact, not the author's account of it.
     """
-    user = json.dumps({"SOURCE_VALUES": state["sources"],
-                       "NARRATIVE": state.get("reading")}, indent=2, default=str)
+    user = grounder_input(state["sources"], state.get("reading"))
 
     try:
         out: Verdict = llm.invoke(

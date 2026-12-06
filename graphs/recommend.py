@@ -50,6 +50,13 @@ def _for_review(response: dict) -> dict:
     return {k: v for k, v in response.items() if k != "reasoning"}
 
 
+def reviewer_input(ctx: dict, response: dict) -> str:
+    """The reviewer's whole input. The eval builds it with this function too."""
+    return json.dumps({"CANDIDATES": ctx["CANDIDATES"], "INSIGHTS": ctx["INSIGHTS"],
+                       "GOALS": ctx["GOALS"], "SEASON": ctx["SEASON"],
+                       "PLAN": _for_review(response)}, indent=2, default=str)
+
+
 def _plan(state: PlanState) -> Command:
     user = json.dumps(state["ctx"], indent=2, default=str)
     if state.get("feedback"):
@@ -96,10 +103,7 @@ def _check(state: PlanState) -> Command:
 
 
 def _review(state: PlanState) -> Command:
-    ctx = state["ctx"]
-    user = json.dumps({"CANDIDATES": ctx["CANDIDATES"], "INSIGHTS": ctx["INSIGHTS"],
-                       "GOALS": ctx["GOALS"], "SEASON": ctx["SEASON"],
-                       "PLAN": _for_review(state["response"])}, indent=2, default=str)
+    user = reviewer_input(state["ctx"], state["response"])
     try:
         out: Review = llm.invoke("reviewer", Review,
                                  [("system", llm.prompt("reviewer")), ("human", user)],

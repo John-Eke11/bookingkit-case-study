@@ -13,6 +13,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import config  # noqa: E402
 import db  # noqa: E402
 from graphs import llm  # noqa: E402
+from graphs.insights import grounder_input  # noqa: E402
 from graphs.schemas import Verdict, VerdictWithReasoning  # noqa: E402
 
 CASES = pathlib.Path(__file__).parent / "grounding.json"
@@ -24,8 +25,9 @@ def schema(reasoning_first: bool):
     return VerdictWithReasoning if reasoning_first else Verdict
 
 
-def run(model: str | None = None, only: str | None = None,
-        reasoning_first: bool = False) -> int:
+def evaluate(model: str | None = None, only: str | None = None,
+             reasoning_first: bool = False) -> tuple[list[dict], dict]:
+    """One pass over the cases. Returns per-case results and token/latency totals."""
     cases = json.loads(CASES.read_text())["cases"]
     if only:
         cases = [c for c in cases if c["origin"] == only]
@@ -34,10 +36,9 @@ def run(model: str | None = None, only: str | None = None,
         config.MODEL_FOR_ROLE["grounder"] = model
 
     sch = schema(reasoning_first)
-    results, by_kind, tokens, latency = [], defaultdict(Counter), Counter(), []
+    results, tokens, latency = [], Counter(), []
     for c in cases:
-        user = (f"SOURCE_VALUES: {json.dumps(c['source_values'])}\n"
-                f"NARRATIVE: \"{c['narrative']}\"")
+        user = grounder_input(c["source_values"], c["narrative"])
         t0 = time.monotonic()
         try:
             out = llm.invoke("grounder", sch, [("system", system), ("human", user)],
@@ -54,8 +55,17 @@ def run(model: str | None = None, only: str | None = None,
         except Exception as e:  # noqa: BLE001
             got, ok, err = None, False, str(e)[:80]
 
-        by_kind[c["kind"]][ok] += 1
         results.append({**c, "got": got, "ok": ok, "error": err})
+
+    return results, {"tokens": tokens, "latency": latency}
+
+
+def run(model: str | None = None, only: str | None = None,
+        reasoning_first: bool = False) -> int:
+    results, stats = evaluate(model, only, reasoning_first)
+    tokens, latency, by_kind = stats["tokens"], stats["latency"], defaultdict(Counter)
+    for r in results:
+        by_kind[r["kind"]][r["ok"]] += 1
 
     # A missed expect=false is the serious failure: the grounder waved something through.
     missed = [r for r in results if not r["ok"] and r["expect"] is False]
