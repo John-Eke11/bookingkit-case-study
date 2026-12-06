@@ -39,10 +39,10 @@ def dashboard(year: int = Query(...), month: int = Query(...)) -> dict:
                 "target_revpas": target,
                 "source": g["source"],
                 "confirmed_at": g["confirmed_at"],
-                # An unconfirmed goal is a suggestion, not a commitment.
+                # Progress only against a confirmed goal.
                 "confirmed": g["confirmed_at"] is not None,
             },
-            # Null for 2027: no actuals yet, so there is nothing to compare.
+            # Null for 2027, which has no actuals.
             "vs_goal_pct": (
                 round((revpas / target - 1) * 100, 2)
                 if target and revpas > 0 else None

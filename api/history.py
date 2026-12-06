@@ -1,4 +1,4 @@
-"""Booking-level rows, joined and filterable. lead_time_days is computed, not stored."""
+"""Booking rows, filterable and paged."""
 from fastapi import APIRouter, HTTPException, Query
 
 from core import db
@@ -24,7 +24,7 @@ def history(
 ) -> dict:
     y, m = db.assert_in_range(year, month)
 
-    # Closed sets, so a typo is a 400 rather than an empty page.
+    # Allowed filter values.
     if weekday and weekday not in WEEKDAYS:
         raise HTTPException(400, {"error": "bad_weekday", "allowed": sorted(WEEKDAYS)})
     if status and status not in STATUSES:
@@ -67,7 +67,7 @@ def history(
         params,
     )
 
-    # The window count is unavailable on an empty page, so count separately there.
+    # Count separately when the page is empty.
     if rows:
         total = rows[0]["total"]
     else:

@@ -1,12 +1,6 @@
-"""Layer 0: which slots can be compared between the baseline and planned months.
-
-A set comparison on (weekday, start time), not a field-by-field diff. Capacity and channel
-changes are not gate conditions; fill rate already normalises for capacity.
-"""
+"""Layer 0: which slots can be compared between the baseline and planned months."""
 from typing import Iterable
 
-# A slot moved by thirty minutes reads as one dropped and one added. Linking them is a
-# later feature, not a tolerance window here.
 MATCH_ON = ("weekday", "slot_time")
 
 
@@ -15,13 +9,7 @@ def _keys(rows: Iterable[dict]) -> set[tuple[str, str]]:
 
 
 def changed_since_baseline(baseline: list[dict], planned: list[dict]) -> dict:
-    """Compare two months' slot sets.
-
-    added   -- in planned only. Excluded from the performance rules; takes the season
-               baseline instead, so it is never left unpriced.
-    dropped -- in baseline only. Analysed, because it explains last year's numbers, but
-               produces no action.
-    """
+    """Slots added in the planned month and dropped from the baseline."""
     b, p = _keys(baseline), _keys(planned)
     added = sorted(p - b)
     dropped = sorted(b - p)
@@ -40,5 +28,5 @@ def changed_since_baseline(baseline: list[dict], planned: list[dict]) -> dict:
 
 
 def comparable_slots(baseline: list[dict], planned: list[dict]) -> set[tuple[str, str]]:
-    """Slots the performance rules may run on."""
+    """Slots in both months."""
     return _keys(baseline) & _keys(planned)

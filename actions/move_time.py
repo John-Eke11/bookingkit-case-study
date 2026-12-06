@@ -1,4 +1,4 @@
-"""move_time: move one departure to a new start time."""
+"""move_time: move a departure to a new start time."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -11,7 +11,7 @@ from core.errors import GuardrailRejection, StalePlan
 
 @dataclass(frozen=True)
 class MoveTime(Action):
-    """Move one departure. Refused if the date already has bookings (guardrail 7)."""
+    """Move one departure that has no bookings."""
 
     name: ClassVar[str] = "move_time"
     item: dict

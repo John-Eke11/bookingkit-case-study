@@ -1,4 +1,4 @@
-"""plan_runs lifecycle and the write of a finished plan."""
+"""Plan run lifecycle and saving a finished plan."""
 from __future__ import annotations
 
 import psycopg
@@ -8,12 +8,10 @@ from core.errors import RateLimited
 from llm import prompts
 from metrics import sales
 
-# plan_items.action_type is constrained to these three; add_exposure is not legal.
+# Action types plan_items accepts.
 LEGAL_ACTIONS = {"assign_price_list", "move_time", "set_quota"}
 
-# plan_insights.metric is a closed set of four. Our rule-facing names are more specific,
-# so they map on write; both channel questions land on channel_mix. `revpas` is in the
-# schema but no rule reads it.
+# Insight metric to plan_insights.metric.
 METRIC_COLUMN = {
     "fill_vs_peer": "fill",
     "sellout_lead": "lead_time",
@@ -21,7 +19,6 @@ METRIC_COLUMN = {
     "channel_exposure": "channel_mix",
 }
 
-# grounding_status allows passed | retried | templated -- not 'fallback'.
 def _grounding_status(insight: dict) -> str:
     if not insight.get("grounded"):
         return "templated"
@@ -29,7 +26,7 @@ def _grounding_status(insight: dict) -> str:
 
 
 def sweep_stale() -> int:
-    """Fail runs whose worker died. A status nothing can close blocks its month forever."""
+    """Fail runs that stopped without finishing."""
     rows = db.execute(
         """update spreeblick.plan_runs
               set status = 'failed', finished_at = now(),
@@ -43,12 +40,7 @@ def sweep_stale() -> int:
 
 
 def start(target_year: int, target_month: int) -> dict:
-    """Claim the month, or return the run already holding it.
-
-    Joining a run in flight is free, so only a new run counts against the daily cap. The
-    partial unique index is the invariant for one run per month; the lock serialises the
-    count with the insert.
-    """
+    """Start a run for the month, or return the one already running."""
     sweep_stale()
     base_year, month = db.baseline_for(target_year, target_month)
     params = {**db.VENDOR,
@@ -110,7 +102,7 @@ def fail(run_id: str, error: str) -> None:
 
 
 def _expected_before(candidate: dict, target_year: int, target_month: int) -> dict:
-    """The configuration this item was generated against (§6.3's staleness check)."""
+    """The configuration the item was planned against."""
     eid = candidate["experience_id"]
     if candidate["action_type"] == "assign_price_list":
         rows = db.query(
@@ -130,7 +122,7 @@ def _expected_before(candidate: dict, target_year: int, target_month: int) -> di
 
 
 def _date_ids(candidate: dict, target_year: int, target_month: int) -> list[str]:
-    """A slot action expands to its matching dates; an experience action to all of them."""
+    """The dates an action covers."""
     if candidate.get("level") == "experience" or candidate.get("weekday") in (None, "*"):
         slots = candidate.get("slots") or db.query(
             """select distinct weekday, slot_time from spreeblick.history
@@ -150,7 +142,7 @@ def _date_ids(candidate: dict, target_year: int, target_month: int) -> list[str]
 
 def finish(run_id: str, plan: dict, insights: list[dict], result: dict,
            quality: dict | None = None) -> dict:
-    """Write plans, plan_insights and plan_items, then close the run. One transaction."""
+    """Save the plan, its insights and items, and close the run."""
     target, base = plan["target"], plan["baseline"]
     by_id = {c["candidate_id"]: c for c in plan["candidates"]}
     selected = [(e, s) for e in result["response"]["by_experience"]
@@ -189,7 +181,6 @@ def finish(run_id: str, plan: dict, insights: list[dict], result: dict,
                 **cand["payload"],
                 "candidate_id": cand["candidate_id"],
                 "date_ids": _date_ids(cand, target["year"], target["month"]),
-                # §6.3 reads this back inside the apply transaction.
                 "expected_before": _expected_before(cand, target["year"], target["month"]),
             }
             write(

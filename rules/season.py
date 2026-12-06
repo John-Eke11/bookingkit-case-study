@@ -1,11 +1,11 @@
-"""Layer 1: the season band sets a month's default price list, per experience."""
+"""Layer 1: the season's default price list per experience and month."""
 from core import db
 
 DEFAULT_SEASON_MAP = {"low": "off_peak", "mid": "standard", "high": "peak"}
 
 
 def band_for(month: int, experience_id: str | None = None) -> str | None:
-    """A per-experience season row wins over the account default."""
+    """The season band for an experience and month."""
     rows = db.query(
         """select band, experience_id, month_from, month_to
              from spreeblick.seasons
@@ -45,7 +45,7 @@ def baseline_for(experience_id: str, month: int) -> dict | None:
 
 
 def current_kind(experience_id: str, year: int, month: int) -> str | None:
-    """The price list the planned month's slots currently sit on, if they agree."""
+    """The price list the planned month currently uses."""
     rows = db.query(
         """select distinct price_list from spreeblick.history
             where experience_id = %(e)s::uuid

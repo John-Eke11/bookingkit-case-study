@@ -51,8 +51,7 @@ API_ERRORS = (
     botocore.exceptions.ConnectTimeoutError,
 )
 
-# A response that arrived but does not fit the schema. OutputParserException is a
-# ValueError; ValidationError is listed too because coercion can raise it unwrapped.
+# A response that does not fit the schema.
 PARSE_ERRORS = (ValidationError, ValueError)
 
 MODEL_ERRORS = API_ERRORS + PARSE_ERRORS

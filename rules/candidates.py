@@ -1,4 +1,4 @@
-"""Assemble the candidate set for a planned month. Deterministic: no model calls."""
+"""Build the candidate set for a planned month."""
 from __future__ import annotations
 
 import hashlib
@@ -34,7 +34,7 @@ def _overrides() -> dict[str, dict]:
 
 
 def build(target_year: int, target_month: int) -> dict:
-    """Everything the planner needs, with nothing decided by a model."""
+    """Candidates, gates and season data for one planned month."""
     db.assert_in_range(target_year, target_month)
     base_year, month = db.baseline_for(target_year, target_month)
 
@@ -61,7 +61,7 @@ def build(target_year: int, target_month: int) -> dict:
     kept, superseded = precedence.select(fired)
     rolled = rollup.promote(kept, slot_counts)
 
-    # Layer 1, month-wide per experience, overridden per slot by a performance action
+    # Layer 1: season baseline per experience
     covered = {(k["experience_id"], k["weekday"], k["slot_time"]) for k in kept}
     season_cands = []
     for e in exps:
@@ -84,7 +84,7 @@ def build(target_year: int, target_month: int) -> dict:
             "slots": uncovered,
         })
 
-    # Guardrails. The planner never sees a rejected candidate.
+    # Guardrails: drop rejected candidates.
     candidates, rejections = [], []
     for c in season_cands + rolled:
         verdict = hard_limits.apply_guardrails(c, month)

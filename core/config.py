@@ -14,7 +14,7 @@ if not DATABASE_URL:
         "in the project root."
     )
 
-# Single tenant today; the schema is multi-tenant by vendor_id.
+# The vendor this service serves.
 VENDOR_ID = os.getenv("SPREEBLICK_VENDOR_ID", "00000000-0000-0000-0000-000000000001")
 
 SCHEMA = "spreeblick"
@@ -36,14 +36,14 @@ MODEL_FOR_ROLE = {
     "reviewer": MODEL_REVIEWER,
 }
 
-# Kimi K3 rejects the temperature field; every other model accepts it.
+# Models that reject the temperature field.
 NO_TEMPERATURE_MODELS = ("moonshotai.kimi",)
 ROLES_WITHOUT_TEMPERATURE = {
     role for role, mid in MODEL_FOR_ROLE.items()
     if any(m in mid for m in NO_TEMPERATURE_MODELS)
 }
 
-# 2026 is the only year with bookings; 2027 the only one that can be planned.
+# 2026 has bookings; 2027 is planned.
 YEARS = (2026, 2027)
 MONTHS = (6, 7, 8)
 
@@ -61,13 +61,12 @@ MAX_RETRIES_PER_PLAN = _non_negative_int("SPREEBLICK_MAX_RETRIES_PER_PLAN", "8")
 MAX_REVIEW_ROUNDS = _non_negative_int("SPREEBLICK_MAX_REVIEW_ROUNDS", "1")
 PLAN_RUN_STALE_MINUTES = _non_negative_int("SPREEBLICK_PLAN_RUN_STALE_MINUTES", "10")
 
-# generate-plan is public and every run is paid. Runs started in the last 24 hours, all
-# months together; 0 stops generation entirely.
+# Plan runs allowed per 24 hours; 0 stops generation.
 MAX_PLAN_RUNS_PER_DAY = _non_negative_int("SPREEBLICK_MAX_PLAN_RUNS_PER_DAY", "20")
 
-# A run whose share of grounded insights falls below this is marked degraded.
+# Grounded share below which a run is marked degraded.
 MIN_GROUNDED_SHARE = float(os.getenv("SPREEBLICK_MIN_GROUNDED_SHARE", "0.75"))
 
 # --- CORS ---------------------------------------------------------------
-# Fails closed: unset means no browser origin allowed.
+# Unset allows no browser origin.
 ALLOWED_ORIGINS = [o.strip() for o in os.getenv("ALLOWED_ORIGINS", "").split(",") if o.strip()]

@@ -1,8 +1,4 @@
-"""Structural properties of the graphs and their schemas.
-
-Model calls are replaced with stubs, so these test routing, failure handling and what
-reaches each judge -- not model wording. Only the CHECK-constraint test touches the database.
-"""
+"""Workflow routing, failure handling and schemas, with model calls stubbed."""
 import botocore.exceptions
 import pytest
 from langgraph.graph import END
@@ -31,7 +27,7 @@ def _fields(model) -> list[str]:
 
 
 def _stub(monkeypatch, fn):
-    """Replace every model call with `fn(role, schema, messages)`."""
+    """Stub model calls with fn(role, schema, messages)."""
     monkeypatch.setattr(client, "invoke", lambda role, schema, messages, **kw:
                         fn(role, schema, messages))
 
@@ -43,7 +39,7 @@ def _parse_error():
         return e
 
 
-# --- field order is generation order, so it is a tested property ---------
+# --- schema field order ------------------------------------------------------
 
 def test_reasoning_is_declared_first_where_it_must_condition_the_answer():
     assert _fields(Reading)[0] == "reasoning"
@@ -52,29 +48,29 @@ def test_reasoning_is_declared_first_where_it_must_condition_the_answer():
 
 
 def test_the_grounder_states_its_verdict_first():
-    """28/28 either way on the eval, at a third of the output tokens and half the latency."""
+    """The grounder verdict comes before its reasoning."""
     assert _fields(Verdict)[0] == "passed"
 
 
 def test_an_item_names_its_candidate_before_describing_it():
-    """With reasoning first, Qwen wrote prose and then attached an id to it."""
+    """Item schemas put candidate_id first."""
     assert _fields(SelectedItem)[0] == "candidate_id"
     assert _fields(DroppedItem)[0] == "candidate_id"
 
 
 def test_figures_are_a_list_of_named_values_not_a_mapping():
-    """Strict json_schema returns {} for an open mapping."""
+    """No open mappings in the schemas."""
     assert Reading.model_json_schema()["properties"]["figures_used"]["type"] == "array"
 
 
 def test_a_problem_kind_is_a_closed_set():
-    """Left free, GLM-5 invented a different label for the same defect each run."""
+    """Problem kinds are a fixed set."""
     kinds = Problem.model_json_schema()["properties"]["kind"]["enum"]
     assert set(kinds) == {"unsupported_figure", "goal_as_commitment", "incoherent",
                           "promised_outcome", "omission"}
 
 
-# --- insights: each failure class has exactly one response --------------
+# --- insights workflow -------------------------------------------------------
 
 def _bundle(**kw):
     return {"experience_id": "E1", "experience": "Cruise", "metric": "fill_vs_peer",
@@ -157,7 +153,7 @@ def test_a_rejection_feeds_back_the_offending_phrase_and_reason(monkeypatch):
     assert '"nearly half"' in cmd.update["feedback"]
 
 
-# --- recommend: statuses, the gate, and what the judge sees -------------
+# --- recommend workflow ------------------------------------------------------
 
 CANDS = [{"candidate_id": "c1", "experience_id": "E1", "rule_code": "quiet",
           "payload": {}, "evidence": {"fill_rate": 0.3042}}]

@@ -1,4 +1,4 @@
-"""FastAPI app. Render runs `uvicorn main:app --host 0.0.0.0 --port $PORT`."""
+"""FastAPI app: routers, error handlers and /health."""
 import os
 from contextlib import asynccontextmanager
 
@@ -14,7 +14,7 @@ from core.errors import GuardrailRejection, OutOfRange, RateLimited, StalePlan
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     yield
-    # Required: psycopg_pool cannot join its threads at interpreter shutdown.
+    # Close the pool on shutdown.
     db.close_pool()
 
 
@@ -25,7 +25,6 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# Fails closed: ALLOWED_ORIGINS unset means no browser origin allowed.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=config.ALLOWED_ORIGINS,
@@ -34,7 +33,7 @@ app.add_middleware(
 )
 
 
-# Explicit errors rather than empty results, for every router at once.
+# Error types to HTTP responses.
 @app.exception_handler(OutOfRange)
 def _out_of_range(_: Request, exc: OutOfRange) -> JSONResponse:
     return JSONResponse(status_code=400, content={"error": exc.code, "detail": str(exc)})

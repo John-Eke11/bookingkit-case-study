@@ -11,7 +11,7 @@ from core.errors import GuardrailRejection, StalePlan
 
 @dataclass(frozen=True)
 class AssignPriceList(Action):
-    """Point dates at a price list. Repricing a date with bookings is allowed."""
+    """Point dates at a price list."""
 
     name: ClassVar[str] = "assign_price_list"
     item: dict

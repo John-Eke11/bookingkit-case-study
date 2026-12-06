@@ -11,7 +11,7 @@ CAUTIONS = {"conservative", "balanced", "aggressive"}
 PRICE_KINDS = {"standard", "off_peak", "peak"}
 BANDS = {"low", "mid", "high"}
 
-# Operator-movable ranges. Wide enough to be her call, narrow enough that the product works.
+# Ranges the operator may set.
 THRESHOLD_RANGES = {
     "quiet": {"max_ratio_to_peer_avg": (0.40, 0.80)},
     "underpriced": {"min_fill": (0.85, 0.99), "min_days_before_sellout": (3, 21)},
@@ -208,7 +208,7 @@ def write_settings(body: SettingsWrite) -> dict:
                  "ro": None if body.rule_overrides is None else db.json_dumps(body.rule_overrides)},
             )
 
-        # A change to a guardrail is exactly the kind of event an audit trail exists for.
+        # Audit the change.
         write(
             """insert into spreeblick.audit_log
                  (actor, action, payload_before, payload_after)

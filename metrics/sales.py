@@ -1,13 +1,12 @@
-"""Sales figures per slot and per experience, for the rules and the dashboard. Pure SQL."""
+"""Sales figures per slot and per experience."""
 from __future__ import annotations
 
 from core import db
 
-# Seats, revenue and sellout exclude cancelled/no-show; n_bookings and cancellation_rate
-# count every status.
+# Bookings that count toward seats and revenue.
 _ACTIVE = "b.status not in ('cancelled','no_show')"
 
-# A slot is a (weekday, slot_time) pair within one experience, not a dates row.
+# Departures with capacity and sales.
 _DEPARTURE_CTES = f"""
     dep as (
       select h.*, e.max_participants as cap
@@ -75,12 +74,10 @@ def _base_params(year: int, month: int, experience_id: str | None = None,
             "channel_ids": channel_ids or None}
 
 
-# ---------------------------------------------------------------------------
-# Slot metrics -- what quiet / underpriced / dependent read
-# ---------------------------------------------------------------------------
+# --- slot metrics ---
 
 def slot_metrics(year: int, month: int, experience_id: str | None = None) -> list[dict]:
-    """One row per (experience, weekday, slot_time). All four rules evaluate at this grain."""
+    """One row per experience, weekday and slot time."""
     db.assert_in_range(year, month)
     return db.query(
         f"""
@@ -141,9 +138,7 @@ def slot_date_ids(year: int, month: int, experience_id: str,
     return [r["date_id"] for r in rows]
 
 
-# ---------------------------------------------------------------------------
-# Experience metrics -- what unexposed reads, and what the dashboard reports
-# ---------------------------------------------------------------------------
+# --- experience metrics ---
 
 def experience_metrics(year: int, month: int, experience_id: str | None = None) -> list[dict]:
     """One row per experience, with its standing channel allocation."""

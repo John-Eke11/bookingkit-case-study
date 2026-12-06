@@ -1,10 +1,6 @@
-"""Post-deploy smoke check: wait for the deployed commit, then read each surface once.
+"""Post-deploy check: wait for the deployed commit, then call each read endpoint once.
 
 Usage: python scripts/smoke.py --base-url URL [--commit SHA] [--timeout SECONDS]
-
-The free Render instance sleeps and a deploy takes minutes, so the check polls /health
-until the server answers with the expected commit, up to the timeout, rather than sleeping
-a fixed time. Exit code 1 means the deploy is not serving correctly.
 """
 from __future__ import annotations
 

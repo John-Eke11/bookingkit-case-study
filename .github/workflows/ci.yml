@@ -1,4 +1,4 @@
-# Unit tests, then the eval gate. Render deploys only after both pass.
+# Unit tests, then the eval gate.
 name: ci
 
 on:
@@ -15,7 +15,7 @@ permissions:
 
 env:
   PYTHON_VERSION: "3.13"
-  # Config requires it at import; neither job opens a connection.
+  # Placeholder; no job connects.
   DATABASE_URL: postgresql://ci@localhost:1/unused
 
 jobs:

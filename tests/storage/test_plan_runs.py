@@ -1,4 +1,4 @@
-"""The daily cap on paid plan runs, and what each run records about how it was produced."""
+"""The daily run cap and the versions each run records."""
 import pytest
 from fastapi.testclient import TestClient
 
@@ -11,7 +11,7 @@ pytestmark = pytest.mark.db
 
 
 def _clear_today(query) -> None:
-    """Runs already started today in the real table would count against the cap."""
+    """Move today's runs out of the cap window."""
     query("""update spreeblick.plan_runs set started_at = started_at - interval '2 days'
               where started_at > now() - interval '24 hours'""")
     query("""update spreeblick.plan_runs set status = 'failed', error = 'test',

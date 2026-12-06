@@ -49,12 +49,6 @@ class Verdict(BaseModel):
         default=None, description="why it fails, in one sentence the reader can act on")
 
 
-# The id comes first on these two, against the reasoning-first rule above, and the
-# exception is measured. With reasoning first, Qwen wrote prose and then attached an id
-# to it: one run cited another candidate's prices, another placed the same candidate in
-# both selected and dropped. At item level the id is the subject the prose is about, so
-# it has to be committed before the prose that describes it. Reasoning-first still holds
-# for the plan as a whole, where there is no subject to anchor to.
 class VerdictWithReasoning(BaseModel):
     """Only for evals/grounder_eval.py's field-order measurement; the grounder uses `Verdict`."""
 
@@ -64,6 +58,7 @@ class VerdictWithReasoning(BaseModel):
     why: str | None = None
 
 
+# Item-level schemas put candidate_id before the reasoning.
 class SelectedItem(BaseModel):
     candidate_id: str
     reasoning: str = Field(

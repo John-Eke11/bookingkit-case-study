@@ -1,8 +1,4 @@
-"""The HTTP contract the frontend depends on: status codes, error codes and response fields.
-
-`error_code` reads an error the way the frontend's toApiError does: a top-level `error`, an
-`error` wrapped in `detail`, or a validation list in `detail`.
-"""
+"""HTTP status codes, error codes and response fields the frontend reads."""
 import uuid
 
 import pytest

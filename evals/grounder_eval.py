@@ -1,4 +1,4 @@
-"""Run the grounding eval set and print a pass rate. Usage: python -m evals.grounder_eval [--model ID]"""
+"""Grounder eval. Usage: python -m evals.grounder_eval [--model ID]"""
 from __future__ import annotations
 
 import argparse
@@ -22,14 +22,13 @@ CASES = pathlib.Path(__file__).parent / "datasets" / "grounding.json"
 PROMPT = pathlib.Path(__file__).parent.parent / "prompts" / "grounder.md"
 
 def schema(reasoning_first: bool):
-    """Field order is generation order, so a verdict written first cannot be conditioned
-    on the reasoning that follows it. Kept switchable so the claim stays measurable."""
+    """The verdict schema, verdict-first or reasoning-first."""
     return VerdictWithReasoning if reasoning_first else Verdict
 
 
 def evaluate(model: str | None = None, only: str | None = None,
              reasoning_first: bool = False) -> tuple[list[dict], dict]:
-    """One pass over the cases. Returns per-case results and token/latency totals."""
+    """One pass over the cases: results, tokens and latency."""
     cases = json.loads(CASES.read_text())["cases"]
     if only:
         cases = [c for c in cases if c["origin"] == only]
@@ -69,7 +68,7 @@ def run(model: str | None = None, only: str | None = None,
     for r in results:
         by_kind[r["kind"]][r["ok"]] += 1
 
-    # A missed expect=false is the serious failure: the grounder waved something through.
+    # Failures that passed, and passes that failed.
     missed = [r for r in results if not r["ok"] and r["expect"] is False]
     over = [r for r in results if not r["ok"] and r["expect"] is True]
 
@@ -93,7 +92,7 @@ def run(model: str | None = None, only: str | None = None,
         for r in over:
             print(f"  {r['id']:<30} {r['error'] or 'said fail'}")
 
-    # §7.1 ship gate: every labelled failure must be caught.
+    # Every labelled failure must be caught.
     gate = not missed
     print(f"\nSHIP GATE (catches every labelled failure): {'PASS' if gate else 'FAIL'}")
     return 0 if gate else 1
@@ -103,8 +102,7 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--model")
     p.add_argument("--only", choices=["spec", "probe", "perturbation"])
-    # Off by default: the eval scores the schema production ships. The flag reruns the
-    # field-order experiment that chose it.
+    # Score the reasoning-first schema instead.
     p.add_argument("--reasoning-first", action="store_true")
     a = p.parse_args()
     try:

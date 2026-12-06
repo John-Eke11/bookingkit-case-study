@@ -1,4 +1,4 @@
-"""Cases the seeded fixture cannot produce, so passing them is not circular. No models."""
+"""Rule cases the seeded data does not contain."""
 import pytest
 
 from guardrails import hard_limits
@@ -26,7 +26,7 @@ def _fire(slot, caution_level="balanced", channels=4):
                           {eid: caution_level}, {eid: channels})
 
 
-# --- the 0.95 boundary that keeps §5.11 at 6 of 7 -------------------------
+# --- underpriced threshold ------------------------------------------------
 
 def test_underpriced_does_not_fire_just_below_the_threshold():
     out = _fire(_slot(fill_rate=0.9444, days_to_sellout=9.0))
@@ -39,7 +39,7 @@ def test_underpriced_fires_exactly_at_the_threshold():
 
 
 def test_underpriced_needs_the_sellout_lead_too():
-    """Fill alone is not enough: §5.4 requires both conditions."""
+    """Fill alone does not fire."""
     out = _fire(_slot(fill_rate=0.99, days_to_sellout=6.0))
     assert not [c for c in out if c["rule_code"] == "underpriced"]
 
@@ -61,10 +61,10 @@ def test_unexposed_fires_on_both():
     assert [c for c in out if c["rule_code"] == "unexposed"]
 
 
-# --- caution changes which rules fire, in the right direction -------------
+# --- caution --------------------------------------------------------------
 
 def test_conservative_suppresses_a_marginal_quiet_finding():
-    """0.6/0.7 = 0.857 never fires; 0.40/0.70 = 0.571 fires at balanced, not conservative."""
+    """0.857 never fires; 0.571 fires at balanced only."""
     marginal = _slot(fill_rate=0.40, peer_mean_fill_rate_within_experience=0.70)
     assert [c for c in _fire(marginal, "balanced") if c["rule_code"] == "quiet"]
     assert not [c for c in _fire(marginal, "conservative") if c["rule_code"] == "quiet"]
@@ -82,7 +82,7 @@ def test_conservative_raises_the_sample_bar():
     assert not [c for c in _fire(thin, "conservative") if c["rule_code"] == "quiet"]
 
 
-# --- Potsdam: unreachable at every caution --------------------------------
+# --- Potsdam ------------------------------------------------------------------
 
 @pytest.mark.parametrize("level", ["conservative", "balanced", "aggressive"])
 def test_no_potsdam_price_action_is_possible_at_any_caution(level, monkeypatch):
@@ -97,7 +97,7 @@ def test_no_potsdam_price_action_is_possible_at_any_caution(level, monkeypatch):
         assert not v["ok"] and v["rejected_by"] == "max_move_pct"
 
 
-# --- a month where nothing fires must produce an empty plan ---------------
+# --- nothing fires -------------------------------------------------------
 
 def test_a_healthy_slot_produces_no_candidates():
     healthy = _slot(fill_rate=0.72, peer_mean_fill_rate_within_experience=0.70,

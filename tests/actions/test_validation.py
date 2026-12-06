@@ -1,4 +1,4 @@
-"""Write-path checks that do not mutate: validation, mapping and refusal paths."""
+"""Write-path validation and refusals."""
 import pytest
 from fastapi import HTTPException
 
@@ -96,7 +96,7 @@ def test_an_unrevertible_action_is_named_not_silently_skipped():
             revert._restore(write, row)
 
 
-# --- a cap resolves against the standing commissioned allocation ---------
+# --- quota caps ----------------------------------------------------------
 
 def test_a_cap_pct_resolves_to_commissioned_channels():
     item = db.query_one(

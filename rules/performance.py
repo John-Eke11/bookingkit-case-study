@@ -1,4 +1,4 @@
-"""Layer 2: the four performance rules. Thresholds come from the rules table."""
+"""Layer 2: the four performance rules."""
 from core import db
 from rules import caution as caution_mod
 
@@ -16,7 +16,7 @@ def thresholds(code: str) -> dict:
 
 def _effective(code: str, caution: str, overrides: dict | None) -> dict:
     t = thresholds(code)
-    # An operator override replaces the stored value before caution scales it.
+    # Apply operator overrides, then caution.
     t |= (overrides or {}).get(code, {}).get("thresholds", {})
     return caution_mod.apply(t, caution)
 
@@ -44,7 +44,7 @@ def _dependent(slot: dict, t: dict) -> dict | None:
             or float(slot["fill_rate"]) < t["min_fill"]
             or slot["n_bookings"] < t["min_bookings"]):
         return None
-    # A cap without a release makes held seats sail empty.
+    # Release capped seats before departure.
     return {
         "action_type": "set_quota",
         "payload": {"cap_pct": t.get("cap_pct", 0.4),
@@ -89,7 +89,7 @@ def evaluate(slots: list[dict], comparable: set[tuple[str, str]],
              caution_by_experience: dict[str, str],
              channel_count_by_experience: dict[str, int],
              overrides_by_experience: dict[str, dict] | None = None) -> list[dict]:
-    """Candidates for every comparable slot. A gated slot is skipped entirely."""
+    """Candidates for every comparable slot."""
     overrides_by_experience = overrides_by_experience or {}
     out = []
 

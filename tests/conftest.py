@@ -11,7 +11,7 @@ def _close_pool():
 
 @pytest.fixture(scope="session")
 def pipeline():
-    """The June 2026 -> June 2027 engine run, computed once."""
+    """The June 2026 -> June 2027 rules run, computed once."""
     from metrics import sales
     from rules import comparable_slots, performance, precedence, rollup, season
 
@@ -60,11 +60,7 @@ def pipeline():
 
 @pytest.fixture
 def rollback_db(monkeypatch):
-    """Route every db call through one connection whose transaction is rolled back.
-
-    Each db.transaction() becomes a savepoint inside it, so code under test commits as it
-    would in production while nothing reaches the database.
-    """
+    """Run every db call in one transaction that is rolled back."""
     from contextlib import contextmanager
 
     import psycopg

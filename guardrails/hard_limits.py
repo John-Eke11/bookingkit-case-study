@@ -1,4 +1,4 @@
-"""The rejection function. Hard limits a candidate or an edited payload must clear."""
+"""Hard limits a candidate or edited payload must pass."""
 from core import db
 from rules import caution as caution_mod
 
@@ -26,7 +26,7 @@ def _limits(experience_id: str) -> dict:
 
 
 def _booking_counts(evidence) -> list[int]:
-    """n_bookings from a slot finding (dict) or a rolled-up one (list of dicts)."""
+    """The smallest n_bookings in a finding's evidence."""
     if isinstance(evidence, dict):
         n = evidence.get("n_bookings")
         return [n] if n is not None else []
@@ -58,7 +58,7 @@ def apply_guardrails(candidate: dict, target_month: int,
         return _reject("operating_months",
                        f"month {target_month} is not in this experience's operating months")
 
-    # 7 — a date with bookings may be repriced but not moved or cancelled
+    # 7 — no move on a date with bookings
     if has_bookings and candidate["action_type"] == "move_time":
         return _reject("has_bookings", "this date already has bookings, so it cannot be moved")
 
@@ -76,9 +76,7 @@ def apply_guardrails(candidate: dict, target_month: int,
             return _reject("floor_price",
                            f"EUR {after:.2f} is below the EUR {floor:.2f} floor")
 
-        # 2 — maximum move, scaled by the caution share
-        # Compared at the precision it is reported in, so a move exactly at the limit is
-        # not pushed over it by floating-point error.
+        # 2 — maximum move, scaled by caution, compared at 2 decimals
         allowed = round(float(lim["max_move_pct"]) * caution_mod.move_share(lim["caution"]), 2)
         move = round((after / before - 1) * 100, 2)
         if abs(move) > allowed:
@@ -90,8 +88,7 @@ def apply_guardrails(candidate: dict, target_month: int,
                 "payload": {**candidate["payload"], "price_before": before,
                             "price_after": after, "move_pct": move}}}
 
-    # 3 — sample size, re-asserted here for an edited payload. A rolled-up finding's
-    # evidence is a list of per-slot dicts, so the weakest slot has to clear the bar.
+    # 3 — sample size
     counts = _booking_counts(candidate.get("evidence"))
     if counts:
         from rules.performance import thresholds

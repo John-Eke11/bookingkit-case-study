@@ -82,7 +82,7 @@ def execute(sql: str, params: dict | None = None) -> list[dict]:
 
 @contextmanager
 def transaction():
-    """Several writes committed together or not at all."""
+    """A transaction for several writes."""
     with _ensure_open().connection() as conn, conn.cursor() as cur:
         def write(sql: str, params: dict | None = None) -> list[dict]:
             cur.execute(sql, params or {})
@@ -92,7 +92,7 @@ def transaction():
 
 
 def _advisory_lock_key(namespace: str, key: str) -> int:
-    """Signed 64-bit key; the namespace prefix avoids cross-caller collisions."""
+    """Signed 64-bit lock key for a namespace and key."""
     digest = hashlib.sha256(f"{namespace}:{key}".encode()).digest()
     return int.from_bytes(digest[:8], byteorder="big", signed=True)
 
@@ -136,7 +136,7 @@ def month_start(year: int, month: int) -> str:
 
 
 def baseline_for(year: int, month: int) -> tuple[int, int]:
-    """Same month, one year earlier. Only 2027 is plannable."""
+    """The same month one year earlier."""
     b = year - 1
     if b not in config.YEARS:
         raise OutOfRange(b, month)

@@ -1,19 +1,8 @@
-"""The recommendation graph: Qwen plans, deterministic checks gate, GLM-5 reviews.
+"""Recommend workflow: the planner picks candidates, checks run, the reviewer reviews.
 
-    plan ──> check ──> review ──> END (passed)
+    plan ──> check ──> review ──> END
       ^        │          │
-      └────────┴──────────┘  rework, while rounds remain
-
-`check` is a node and not a tool the model may call. The checks are free, reproducible,
-and cover the failures a model will not reliably notice, so running them is not a decision
-worth delegating -- and a model that can choose whether to be checked is not checked.
-
-The model reviews only what survives `check`, so the reviewer's context never contains a
-defect a comparison would have caught.
-
-Every status the graph ends on is one plan_runs.review_status accepts: passed, unresolved
-or skipped. A planner that cannot produce a first plan raises, because there is no plan to
-record and the run should fail with its real cause.
+      └────────┴──────────┘  rework while rounds remain
 """
 from __future__ import annotations
 
@@ -45,13 +34,12 @@ class PlanState(TypedDict, total=False):
 
 
 def _for_review(response: dict) -> dict:
-    """What the operator would see. The planner's scratchpad stays behind: a judge shown the
-    author's reasoning grades the argument it was handed rather than the output."""
+    """The plan without the planner's reasoning field."""
     return {k: v for k, v in response.items() if k != "reasoning"}
 
 
 def reviewer_input(ctx: dict, response: dict) -> str:
-    """The reviewer's whole input. The eval builds it with this function too."""
+    """The reviewer's input."""
     return json.dumps({"CANDIDATES": ctx["CANDIDATES"], "INSIGHTS": ctx["INSIGHTS"],
                        "GOALS": ctx["GOALS"], "SEASON": ctx["SEASON"],
                        "PLAN": _for_review(response)}, indent=2, default=str)
@@ -60,8 +48,7 @@ def reviewer_input(ctx: dict, response: dict) -> str:
 def _plan(state: PlanState) -> Command:
     user = json.dumps(state["ctx"], indent=2, default=str)
     if state.get("feedback"):
-        # Self-refine needs both halves: the problems alone name candidate ids and text the
-        # planner can no longer see.
+        # Rework: previous plan plus the problems found.
         user += ("\n\nYour previous plan was rejected. Here it is:\n"
                  + json.dumps(_for_review(state["response"]), indent=2, default=str)
                  + "\n\nFix these specific problems and reissue the whole plan. Change only "
@@ -75,7 +62,7 @@ def _plan(state: PlanState) -> Command:
     except (API_ERRORS + PARSE_ERRORS) as e:
         if state.get("response") is None:
             raise
-        # A rework round failed; the last plan and its known problems still stand.
+        # Rework failed: keep the last plan as unresolved.
         return Command(update={
             "review_status": "unresolved",
             "problems": [*state.get("problems", []),
@@ -95,7 +82,7 @@ def _rework_or_stop(state: PlanState, problems: list[dict]) -> Command:
 
 
 def _check(state: PlanState) -> Command:
-    """Free and reproducible, so it runs before the paid reviewer sees anything."""
+    """Check node: deterministic checks on the plan."""
     det = output_checks.check(state["candidates"], state["response"], state["insights"])
     if det["ok"]:
         return Command(goto="review")
@@ -109,7 +96,7 @@ def _review(state: PlanState) -> Command:
                                  [("system", prompts.prompt("reviewer")), ("human", user)],
                                  ref_id=state.get("run_id"))
     except (API_ERRORS + PARSE_ERRORS) as e:
-        # A reviewer that cannot answer is a skipped gate, named as one, not a pass.
+        # Reviewer error: mark the review skipped.
         return Command(update={"review_status": "skipped",
                                "problems": [{"kind": "reviewer_error",
                                              "what": f"{type(e).__name__}: {e}"[:200]}]},
@@ -117,10 +104,9 @@ def _review(state: PlanState) -> Command:
 
     if out.passed and not out.problems:
         return Command(update={"review_status": "passed", "problems": []}, goto=END)
-    # A pass that still lists problems is contradictory; the problems are treated as real.
     problems = [p.model_dump() for p in out.problems]
     if not problems:
-        # Nothing to fix, so a rework round would only repeat the plan.
+        # Failed without problems: no rework.
         return Command(update={"review_status": "unresolved",
                                "problems": [{"kind": "reviewer_error",
                                              "what": "failed the plan without naming a "
@@ -142,7 +128,7 @@ GRAPH = build_graph()
 
 
 def run(plan: dict, insights: list[dict], run_id: str | None = None) -> dict:
-    """Same contract as the planner it replaced, so plan_runs.finish is unchanged."""
+    """Run the workflow and return the plan and its review status."""
     from workflows.planner_context import context_for
 
     state: PlanState = {
@@ -152,7 +138,7 @@ def run(plan: dict, insights: list[dict], run_id: str | None = None) -> dict:
         "response": None, "round": 0, "feedback": None,
         "review_status": "skipped", "problems": [], "run_id": run_id,
     }
-    # Three nodes a round plus a margin. LangGraph's default is not a bound for this graph.
+    # Three nodes per round plus a margin.
     limit = 3 * (config.MAX_REVIEW_ROUNDS + 1) + 4
     final = GRAPH.invoke(state, {"recursion_limit": limit})
     status = final.get("review_status", "skipped")

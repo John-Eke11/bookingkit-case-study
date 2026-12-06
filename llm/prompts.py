@@ -1,4 +1,4 @@
-"""The prompt for each role, read from prompts/, and the versions a run records."""
+"""Role prompts from prompts/, and the versions a run records."""
 from __future__ import annotations
 
 import functools
@@ -20,7 +20,7 @@ PROMPT_FOR_ROLE = {"reader": "reader-plan", "grounder": "grounder",
 
 
 def versions() -> dict:
-    """What produced a run: a short hash of each role's prompt, and each role's model."""
+    """A hash of each role's prompt, and each role's model."""
     return {"prompts": {role: hashlib.sha256(prompt(name).encode()).hexdigest()[:12]
                         for role, name in PROMPT_FOR_ROLE.items()},
             "models": dict(config.MODEL_FOR_ROLE)}

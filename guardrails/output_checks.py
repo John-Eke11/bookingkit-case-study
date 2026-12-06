@@ -1,12 +1,12 @@
-"""Deterministic checks on a planner response, before any model reviews it."""
+"""Deterministic checks on a planner response."""
 from __future__ import annotations
 
 import re
 from typing import Any
 
-# Digit-bearing tokens only. Word numbers ("one or two sentences") are prose, not claims.
+# Numerals in text.
 _NUMERAL = re.compile(r"\d+(?:[.,]\d+)?")
-# A slot time is a label, not a claim: "14:00" must not read as the numerals 14 and 0.
+# Clock times, ignored as numerals.
 _CLOCK = re.compile(r"\b\d{1,2}:\d{2}\b")
 
 
@@ -16,11 +16,7 @@ def _ids(items: list[dict], key: str = "candidate_id") -> set[str]:
 
 def completeness(candidates: list[dict], selected: list[dict],
                  dropped: list[dict]) -> list[str]:
-    """Candidate ids the planner accounted for in neither list.
-
-    A model reviews what is in front of it and will not reliably notice something absent,
-    so this runs first and costs nothing.
-    """
+    """Candidate ids in neither the selected nor the dropped list."""
     accounted = _ids(selected) | _ids(dropped)
     return sorted({str(c["candidate_id"]) for c in candidates} - accounted)
 
@@ -49,13 +45,13 @@ def altered_payloads(candidates: list[dict], selected: list[dict]) -> list[dict]
 
 
 def _acceptable(value: Any) -> set[str]:
-    """The string forms a figure may legitimately take in prose."""
+    """The ways a figure may be written in prose."""
     try:
         f = float(value)
     except (TypeError, ValueError):
         return set()
     forms = {f, round(f, 4), round(f, 2), round(f, 1)}
-    if abs(f) <= 1:                      # a ratio may be stated as a percentage
+    if abs(f) <= 1:                      # ratio as a percentage
         forms |= {round(f * 100), round(f * 100, 1), round(f * 100, 2)}
     forms |= {abs(f)}
     out = set()
@@ -107,12 +103,7 @@ def unjustified(selected: list[dict], dropped: list[dict]) -> list[dict]:
 
 
 def figureless(selected: list[dict]) -> list[str]:
-    """Selected ids whose reasoning cites no figure.
-
-    invented_numerals only fires on numerals that are present, so prose carrying none
-    ("this underperforms") satisfies every support check while saying nothing the operator
-    can check. Asking what is absent is a separate question from asking what is wrong.
-    """
+    """Selected ids whose reasoning cites no figure."""
     out = []
     for s in selected:
         text = _CLOCK.sub(" ", s.get("reasoning") or "")
@@ -121,7 +112,7 @@ def figureless(selected: list[dict]) -> list[str]:
     return sorted(out)
 
 
-# The operator configured the season map; applying it is not a judgement call.
+# Candidates the planner may not drop.
 NON_DISCRETIONARY = {"season_baseline"}
 
 
@@ -134,13 +125,7 @@ def wrongly_dropped(candidates: list[dict], dropped: list[dict]) -> list[str]:
 
 def check(candidates: list[dict], response: dict,
           insights: list[dict] | None = None) -> dict:
-    """Run every deterministic check. Returns {ok, problems}.
-
-    A selected item may cite its candidate's evidence, its payload (prices and move
-    percentages the guardrails computed) and the insights for that experience -- which is
-    exactly what prompts/planner.md permits. Narrowing it to evidence alone rejected every
-    valid plan.
-    """
+    """Run every check. Returns {ok, problems}."""
     selected = [s for e in response.get("by_experience", []) for s in e.get("selected", [])]
     dropped = [d for e in response.get("by_experience", []) for d in e.get("dropped", [])]
     by_id = {str(c["candidate_id"]): c for c in candidates}

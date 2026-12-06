@@ -1,11 +1,7 @@
-"""The metric bundles a plan implies: 4 experiences x 4 metrics.
-
-Deterministic. The model calls that turn a bundle into a grounded reading are in
-workflows/insights.py.
-"""
+"""The 16 metric bundles a plan reads: 4 experiences x 4 metrics."""
 from __future__ import annotations
 
-# One per rule. plan_insights.metric is NOT NULL, so these names are the contract.
+# Metric -> (rule, figures it reads).
 METRICS = {
     "fill_vs_peer": ("quiet", ("weekday", "slot_time", "fill_rate",
                                "peer_mean_fill_rate_within_experience", "n_bookings")),
@@ -13,22 +9,16 @@ METRICS = {
                                          "fill_rate", "n_bookings")),
     "sellout_lead": ("underpriced", ("weekday", "slot_time", "days_to_sellout",
                                      "fill_rate", "n_bookings")),
-    # channel_count belongs in the per-slot figures: without it the reading described
-    # fill and said nothing about exposure, and the planner reasoned about channels from
-    # the commissioned_share insight instead.
     "channel_exposure": ("unexposed", ("weekday", "slot_time", "channel_count",
                                        "fill_rate", "n_bookings")),
 }
-
-# Verdict first: measured at one case in 28 against 3.2x the output tokens
-# (evals/grounder_eval.py).
 
 def _figures(slots: list[dict], fields: tuple[str, ...]) -> list[dict]:
     return [{f: s.get(f) for f in fields if s.get(f) is not None} for s in slots]
 
 
 def jobs_for(plan: dict) -> list[tuple]:
-    """The metric bundles a plan implies. Deterministic: no model, no ordering surprises."""
+    """The metric bundles for a plan."""
     by_exp: dict = {}
     for s in plan["slots"]:
         by_exp.setdefault(s["experience_id"], []).append(s)

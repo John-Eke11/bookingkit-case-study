@@ -1,4 +1,4 @@
-"""Run the reviewer eval set. Usage: python -m evals.reviewer_eval [--model ID]"""
+"""Reviewer eval. Usage: python -m evals.reviewer_eval [--model ID]"""
 from __future__ import annotations
 
 import argparse
@@ -22,7 +22,7 @@ PROMPT = pathlib.Path(__file__).parent.parent / "prompts" / "reviewer.md"
 
 
 def evaluate(model: str | None = None) -> tuple[list[dict], dict]:
-    """One pass over the cases. Returns per-case results and token/latency totals."""
+    """One pass over the cases: results, tokens and latency."""
     doc = json.loads(CASES.read_text())
     shared, cases = doc["shared"], doc["cases"]
     system = PROMPT.read_text()

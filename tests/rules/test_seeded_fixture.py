@@ -1,4 +1,4 @@
-"""The §5.11 fixture as assertions. Needs the live database."""
+"""Expected findings on the seeded data."""
 import pytest
 
 from core import db
@@ -48,7 +48,7 @@ def test_city_cruise_quiet_evidence(pipeline):
 
 
 def test_pooling_by_start_time_would_hide_the_finding():
-    """0.631 pooled across weekdays looks unremarkable; Tue 11:00 is 0.304."""
+    """Pooled by start time fill is 0.631; Tue 11:00 alone is 0.304."""
     rows = db.query(
         """with per_date as (
              select h.date_id, h.capacity,
@@ -82,7 +82,7 @@ def test_potsdam_is_quiet_for_data_reasons(pipeline):
 
 @pytest.mark.parametrize("level", ["conservative", "balanced", "aggressive"])
 def test_potsdam_season_candidate_is_rejected_at_every_caution(level, monkeypatch):
-    """No pricing action on Potsdam is arithmetically possible at any caution level."""
+    """No Potsdam price action passes at any caution."""
     original = hard_limits._limits
 
     def patched(eid):
@@ -139,7 +139,7 @@ def test_city_cruise_off_peak_rejected_at_conservative(monkeypatch):
 
 
 def test_sundowner_peak_needs_the_sixteen_percent_limit(monkeypatch):
-    """+15.38% passes at 16 and is rejected at the originally seeded 15."""
+    """+15.38% passes at 16% and fails at 15%."""
     original = hard_limits._limits
     assert hard_limits.apply_guardrails({
         "rule_code": "underpriced", "experience_id": SUND,
@@ -236,7 +236,7 @@ def test_underpriced_rolls_up_to_six_of_seven(pipeline):
 
 
 def test_the_unit_is_the_weekday_slot_not_the_date():
-    """By date the same data reads 18 of 30; a test on the wrong unit fails wrongly."""
+    """Rollup counts slots, not dates."""
     rows = db.query(
         """with bk as (select h.date_id, h.capacity, sum(b.quantity) seats
                          from spreeblick.history h

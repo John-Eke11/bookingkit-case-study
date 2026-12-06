@@ -1,14 +1,6 @@
-"""The CI eval gate: run each eval several times, vote per case, compare with thresholds.
+"""Eval gate: run each eval several times, vote per case, compare with thresholds.
 
-Usage: python -m evals.gate [--repeats N]
-
-A model at temperature 0 still varies between calls, so one run can fail a sound prompt or
-pass a broken one. Each case is decided by majority over the repeats, and the thresholds in
-evals/thresholds.json apply to the voted results. Exit code 1 means a threshold was missed.
-
-Cases listed as `known_weak` are below a reliable pass rate today. They count toward
-accuracy but not toward missed or false alarms; every other case must pass. Taking a case
-off that list raises the bar.
+Usage: python -m evals.gate [--repeats N]. Exits 1 if a threshold is missed.
 """
 from __future__ import annotations
 
@@ -28,7 +20,7 @@ THRESHOLDS = pathlib.Path(__file__).parent / "thresholds.json"
 
 
 def _vote(runs: list[list[dict]]) -> list[dict]:
-    """Per case: ok if it was ok in more than half the runs."""
+    """A case passes if it passed in most runs."""
     voted = []
     for i, first in enumerate(runs[0]):
         oks = [run[i]["ok"] for run in runs]

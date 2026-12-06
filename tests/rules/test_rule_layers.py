@@ -1,4 +1,4 @@
-"""Pure-function tests for the rules engine. No database, no models."""
+"""Caution, precedence and rollup."""
 import pytest
 
 from rules import caution, precedence, rollup
@@ -16,7 +16,7 @@ def test_conservative_tightens_min_and_max_in_opposite_directions():
     assert c["min_fill"] == pytest.approx(1.1875)
     assert c["min_commissioned_share"] == pytest.approx(0.75)
     assert c["min_days_before_sellout"] == pytest.approx(8.75)
-    # A max_* threshold fires at or below, so tightening LOWERS it.
+    # Tightening lowers a max_* threshold.
     assert c["max_ratio_to_peer_avg"] == pytest.approx(0.48)
     assert c["max_fill"] == pytest.approx(0.52)
 
@@ -29,7 +29,7 @@ def test_aggressive_loosens_both_families_in_opposite_directions():
 
 
 def test_a_single_multiplier_would_fail_this():
-    """The bug no fixture catches: one factor moves max_* the wrong way."""
+    """One shared factor would move max_* the wrong way."""
     c = caution.apply(STORED, "conservative")
     naive = STORED["max_ratio_to_peer_avg"] * caution.K["conservative"]
     assert c["max_ratio_to_peer_avg"] < STORED["max_ratio_to_peer_avg"] < naive
@@ -45,10 +45,10 @@ def test_caution_never_lowers_min_bookings():
 
 
 def test_caution_touches_no_hard_limit():
-    """floor_price and max_move_pct are not adjustable thresholds."""
+    """Caution does not touch hard limits."""
     assert "floor_price" not in caution.ADJUSTABLE
     assert "max_move_pct" not in caution.ADJUSTABLE
-    assert caution.move_share("aggressive") == 1.0  # uses all of a limit, never raises it
+    assert caution.move_share("aggressive") == 1.0
     assert caution.move_share("conservative") == 0.5
 
 
@@ -104,6 +104,6 @@ def test_minority_stays_slot_level():
 
 
 def test_exactly_half_does_not_promote():
-    """Majority, not half: 1 of 2 stays slot-level."""
+    """1 of 2 stays slot-level."""
     out = rollup.promote([_f("quiet", "E1", "Tue")], {"E1": 2})
     assert all(o["level"] == "slot" for o in out)

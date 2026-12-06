@@ -12,7 +12,7 @@ from core.errors import GuardrailRejection, StalePlan
 
 @dataclass(frozen=True)
 class SetQuota(Action):
-    """Insert date-scoped allocations. Existing rows, standing or dated, are never edited."""
+    """Insert date-scoped channel allocations."""
 
     name: ClassVar[str] = "set_quota"
     item: dict
@@ -91,7 +91,7 @@ def _month_bounds(target_month: Any) -> tuple[str, str]:
 
 
 def _allocations(item: dict, payload: dict) -> list[dict]:
-    """A quota payload names allocations, a channel to add, or a cap; all resolve to rows."""
+    """Resolve a quota payload (allocations, a channel, or a cap) into allocation rows."""
     if payload.get("allocations"):
         return payload["allocations"]
     if payload.get("add_channel"):

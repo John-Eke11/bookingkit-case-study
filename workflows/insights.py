@@ -1,25 +1,8 @@
-"""The insight graph: Qwen reads one metric bundle, GLM-5 grounds it, bounded retry.
+"""Insights workflow: the reader writes an insight per metric bundle, the grounder checks it.
 
-    read ──> check ──> ground ──> END (grounded)
+    read ──> check ──> ground ──> END
       ^        │          │
-      └────────┴──────────┘  only while attempts remain
-
-Routing is a comparison on state, never a model's choice. Each failure class has one
-response:
-
-    a claimed figure is not in the bundle -> re-read, naming the figure (no model call)
-    grounder rejects the narrative        -> re-read, with the grounder's reason
-    response does not fit the schema      -> re-read, told only that the format was wrong
-    API error                             -> stop; the client already retried it
-
-`check` compares the reader's structured `figures_used` with the bundle, exactly. It does
-not scan the prose: on the 16 real readings a numeral scan flagged one that the grounder
-correctly passed ("the only slot below 50%"), while the structured comparison flagged none.
-
-An ungrounded bundle degrades to a dropped insight rather than failing the plan. Retries
-are also drawn from one budget shared by every bundle in the run, so the 16-way fan-out
-cannot multiply a bad day into 16 times the retries, and `quality` marks a run degraded
-when too few bundles were grounded.
+      └────────┴──────────┘  retry while attempts remain
 """
 from __future__ import annotations
 
@@ -42,7 +25,7 @@ FORMAT_FEEDBACK = ("Your previous response did not match the required JSON struc
 
 
 class RetryBudget:
-    """Retries shared by every bundle in one run. Safe across the fan-out's threads."""
+    """Retries shared by every bundle in a run. Thread-safe."""
 
     def __init__(self, total: int) -> None:
         self.total, self.spent, self.refused = total, 0, 0
@@ -58,7 +41,7 @@ class RetryBudget:
 
 
 class InsightState(TypedDict, total=False):
-    """One (experience, metric) bundle on its way to a grounded reading."""
+    """State for one bundle."""
 
     experience_id: str
     experience: str
@@ -78,7 +61,7 @@ class InsightState(TypedDict, total=False):
 
 
 def _retry_or_stop(state: InsightState, **update: Any) -> Command:
-    """A lookup on the attempt count and the run's budget, not a judgement call."""
+    """Retry if attempts and budget remain, else stop."""
     spent = state.get("attempt", 0) + 1
     if spent > config.VERIFIER_MAX_RETRIES:
         return Command(update={"attempt": spent, **update}, goto=END)
@@ -94,7 +77,7 @@ def _stop(error: Exception) -> Command:
 
 
 def _read(state: InsightState) -> Command:
-    """Write the reading. Feedback is the grounder's reason or a format note, nothing else."""
+    """Reader node: write the reading."""
     user = json.dumps({"EXPERIENCE": state["experience"], "METRIC": state["metric"],
                        "FIGURES": state["figures"], **state.get("extra", {})},
                       indent=2, default=str)
@@ -117,7 +100,7 @@ def _read(state: InsightState) -> Command:
 
 
 def _check(state: InsightState) -> Command:
-    """Every figure the reader says it used must be in the bundle. Free, so it runs first."""
+    """Check node: every figure the reader used is in the bundle."""
     claimed = " ".join(f"{f.value:g}" for f in state.get("figures_used", []))
     invented = output_checks.invented_numerals(claimed, state["sources"])
     if not invented:
@@ -129,17 +112,13 @@ def _check(state: InsightState) -> Command:
 
 
 def grounder_input(sources: list[Any], narrative: str | None) -> str:
-    """The grounder's whole input. The eval builds it with this function too."""
+    """The grounder's input."""
     return json.dumps({"SOURCE_VALUES": sources, "NARRATIVE": narrative},
                       indent=2, default=str)
 
 
 def _ground(state: InsightState) -> Command:
-    """Judge the narrative the operator will read, against the bundle alone.
-
-    Neither the reader's reasoning nor its own list of figures crosses: the grounder judges
-    the artifact, not the author's account of it.
-    """
+    """Grounder node: judge the narrative against the bundle."""
     user = grounder_input(state["sources"], state.get("reading"))
 
     try:
@@ -150,8 +129,6 @@ def _ground(state: InsightState) -> Command:
     except API_ERRORS as e:
         return _stop(e)
     except PARSE_ERRORS as e:
-        # The reading may be fine; the verdict is what failed. Re-reading would spend a
-        # reader call to fix the grounder's output, so stop and record it instead.
         return _stop(e)
 
     if out.passed:
@@ -174,7 +151,7 @@ def build_graph():
 
 GRAPH = build_graph()
 
-# Three nodes an attempt plus a margin. LangGraph's default is not a bound for this graph.
+# Three nodes per attempt plus a margin.
 RECURSION_LIMIT = 3 * (config.VERIFIER_MAX_RETRIES + 1) + 4
 
 
@@ -193,12 +170,7 @@ def _run_one(state: InsightState) -> dict:
 
 def build(plan: dict, run_id: str | None = None,
           budget: RetryBudget | None = None) -> list[dict]:
-    """One insight per (experience, metric), fanned out. Ungrounded ones are dropped.
-
-    A thread pool rather than LangGraph's Send: each bundle is independent, never merges
-    state with another, and is invoked as its own small graph, so a fan-out node would add
-    a reducer and a parent graph without changing what runs.
-    """
+    """One insight per bundle, run in parallel. Ungrounded ones are dropped."""
     from workflows.insight_bundles import jobs_for
 
     states: list[InsightState] = [
@@ -213,7 +185,7 @@ def build(plan: dict, run_id: str | None = None,
 
 
 def quality(insights: list[dict], budget: RetryBudget | None = None) -> dict:
-    """How much of the run's evidence survived grounding, and whether that is too little."""
+    """Grounded share, retries used, and whether the run is degraded."""
     total = len(insights)
     grounded = sum(1 for i in insights if i.get("grounded"))
     share = round(grounded / total, 3) if total else None

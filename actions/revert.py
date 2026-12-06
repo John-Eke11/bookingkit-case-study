@@ -8,7 +8,7 @@ from core.errors import GuardrailRejection, StalePlan
 
 
 def revert_action(audit_log_id: str, reason: str) -> dict:
-    """Undo an applied change for future dates only (§6.4). No time limit."""
+    """Undo an applied change for future dates."""
     row = db.query_one(
         """select id, plan_item_id, action, payload_before, payload_after, reverted_at
              from spreeblick.audit_log where id = %(a)s::uuid""",

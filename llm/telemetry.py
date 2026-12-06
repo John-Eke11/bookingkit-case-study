@@ -1,4 +1,4 @@
-"""Token and latency telemetry as a callback, so graph nodes never import the recorder."""
+"""Records tokens, latency and errors for each model call."""
 from __future__ import annotations
 
 import time
@@ -12,9 +12,7 @@ from core import db
 
 
 class ModelCallRecorder(BaseCallbackHandler):
-    """Writes one spreeblick.model_calls row per model call, failed ones included.
-
-    Never raises."""
+    """Writes one model_calls row per call."""
 
     def __init__(self, workflow: str, role: str, model_id: str,
                  ref_id: str | None = None) -> None:
@@ -24,7 +22,6 @@ class ModelCallRecorder(BaseCallbackHandler):
 
     def on_llm_start(self, serialized: dict[str, Any], prompts: list[str],
                      *, run_id: UUID, **kw: Any) -> None:
-        # Claimed at call start so concurrent calls are timed in call order.
         self._started[run_id] = time.monotonic()
 
     on_chat_model_start = on_llm_start
@@ -52,7 +49,7 @@ def error_kind(error: BaseException) -> str:
 
 
 def _usage(response: LLMResult) -> dict:
-    """Bedrock reports usage in a few shapes depending on the path taken."""
+    """Token usage from a Bedrock response."""
     for generations in response.generations:
         for gen in generations:
             message = getattr(gen, "message", None)
@@ -66,7 +63,7 @@ def _usage(response: LLMResult) -> dict:
             "outputTokens": usage.get("outputTokens") or usage.get("completion_tokens")}
 
 
-# Off for evals, so model_calls describes production runs only.
+# Off during evals.
 ENABLED = True
 
 
@@ -74,7 +71,7 @@ def log_call(*, workflow: str, role: str | None, model_id: str | None,
              usage: dict | None = None, latency_ms: int | None = None,
              ref_id: str | None = None, cached: bool = False,
              error: str | None = None) -> None:
-    """Never raises: cost telemetry must not fail the thing it measures."""
+    """Insert a model_calls row. Never raises."""
     if not ENABLED:
         return
     try:

@@ -1,4 +1,4 @@
-"""Guardrail limits tested at, just inside and just outside each boundary. No database."""
+"""Guardrail limits at and around each boundary."""
 import pytest
 
 from guardrails import hard_limits
@@ -57,7 +57,7 @@ def test_max_move_boundary(monkeypatch, standard, target, max_move, caution, ok)
 
 
 def test_every_exact_whole_percent_move_is_allowed(monkeypatch):
-    """Floating-point error must not turn a move at the limit into one over it."""
+    """A move exactly at the limit passes."""
     rejected = []
     for cents in range(1000, 6000, 50):
         standard = cents / 100

@@ -1,7 +1,4 @@
-"""Apply then revert, against the live schema, rolled back: undo must restore what apply changed.
-
-Every test runs inside `rollback_db`, so the writes and their audit rows never persist.
-"""
+"""Apply then revert against the live schema, rolled back."""
 import datetime as dt
 
 import pytest
@@ -19,7 +16,7 @@ BEFORE_THE_SEASON = dt.datetime(2026, 12, 1, tzinfo=dt.timezone.utc)
 
 @pytest.fixture(autouse=True)
 def _clock(monkeypatch):
-    """Every 2027 date is in the future, whatever day the suite runs."""
+    """Fix the clock before the 2027 season."""
     monkeypatch.setattr(base, "_now", lambda: BEFORE_THE_SEASON)
 
 
@@ -28,7 +25,7 @@ def _apply(item: dict) -> dict:
 
 
 def _item(action_type: str) -> dict:
-    """A real 2027 plan item of this type, shaped as the apply path reads it."""
+    """A 2027 plan item of this type."""
     row = db.query_one(
         """select pi.id, pi.experience_id, pi.action_type, pi.rule_code,
                   pi.proposed_payload as payload, p.target_month
@@ -42,7 +39,7 @@ def _item(action_type: str) -> dict:
 
 
 def _another_change(item: dict) -> dict:
-    """The same change on the same dates, not tied to this plan item."""
+    """The same change, not tied to a plan item."""
     return {**item, "id": None}
 
 

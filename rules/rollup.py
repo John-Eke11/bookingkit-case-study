@@ -1,12 +1,12 @@
-"""Promote slot findings to the broadest level at which they are true."""
+"""Promote slot findings to experience level."""
 from collections import defaultdict
 
-# Majority, not unanimity: underpriced fires on 6 of 7 Sundowner slots, not 7.
+# Share of slots needed to promote.
 MAJORITY = 0.5
 
 
 def promote(findings: list[dict], slot_counts: dict[str, int]) -> list[dict]:
-    """Collapse a rule firing on a majority of an experience's slots into one finding."""
+    """Merge a rule firing on most of an experience's slots into one finding."""
     grouped: dict[tuple[str, str], list[dict]] = defaultdict(list)
     for f in findings:
         grouped[(f["experience_id"], f["rule_code"])].append(f)

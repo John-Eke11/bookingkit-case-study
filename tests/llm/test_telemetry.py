@@ -1,4 +1,4 @@
-"""Failed model calls are recorded with what failed, not dropped."""
+"""Model call telemetry."""
 import uuid
 
 import botocore.exceptions

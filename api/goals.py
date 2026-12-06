@@ -37,7 +37,7 @@ class CreateGoal(BaseModel):
 def create_goal(body: CreateGoal) -> dict:
     y, m = db.assert_in_range(body.year, body.month)
 
-    # A goal needs a baseline month with actuals, so only 2027 is plannable.
+    # Goals only for 2027.
     if y != 2027:
         raise HTTPException(400, {
             "error": "goal_month_not_plannable",
@@ -71,7 +71,6 @@ class ConfirmGoal(BaseModel):
 
 @router.post("/goals/confirm")
 def confirm_goal(body: ConfirmGoal) -> dict:
-    # target_revpas is kept: the gap between proposed and accepted is worth storing.
     rows = db.execute(
         """update spreeblick.goals
               set confirmed_at = now(), source = 'operator_set'

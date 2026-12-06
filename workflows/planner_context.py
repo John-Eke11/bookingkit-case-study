@@ -1,7 +1,4 @@
-"""The planner's context: everything it may cite, and nothing it may not.
-
-Deterministic. The plan/check/review graph is in workflows/recommend.py.
-"""
+"""The planner's input: everything it may cite."""
 from __future__ import annotations
 
 from core import db
@@ -10,7 +7,7 @@ from rules import season
 
 
 def _scope(c: dict) -> str:
-    """A rolled-up finding carries no weekday; a slot-level one does."""
+    """A finding's slot label, or experience-wide."""
     if c.get("level") == "experience" or c.get("weekday") in (None, "*"):
         n, total = c.get("slots_firing"), c.get("slots_total")
         return f"experience ({n} of {total} slots)" if n else "experience (whole month)"

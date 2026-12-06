@@ -1,4 +1,4 @@
-# After CI passes on main, Render deploys; this waits for that commit and reads each surface.
+# After a deploy of main, check the new commit is served.
 name: smoke
 
 on:

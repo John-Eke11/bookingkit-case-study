@@ -1,4 +1,4 @@
-"""Operating metrics from what the service already records. Read-only."""
+"""Operating metrics."""
 from __future__ import annotations
 
 from fastapi import APIRouter, Query

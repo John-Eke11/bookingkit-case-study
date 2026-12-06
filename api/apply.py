@@ -1,4 +1,4 @@
-"""Decisions, the apply path and revert (§6). Writes happen only after an explicit decision."""
+"""Decisions, apply and revert."""
 from __future__ import annotations
 
 import psycopg
@@ -14,7 +14,7 @@ router = APIRouter(prefix="/api", tags=["apply"])
 REASON_CODES = {"price_too_low", "price_too_high", "wrong_slot", "channel_not_wanted",
                 "already_handled", "disagree_with_reading", "other"}
 
-# §6.1 takes the verb; plan_items.decision stores the past tense.
+# API verb to stored decision.
 DECISION_STORED = {"approve": "approved", "edit": "edited", "reject": "rejected"}
 
 
@@ -60,7 +60,7 @@ def _validate(d: Decision) -> None:
 
 @router.post("/decisions")
 def record_decisions(body: Decisions) -> dict:
-    """A rejection is data: decisions are recorded whether or not the plan is applied."""
+    """Record decisions on plan items."""
     for d in body.decisions:
         _validate(d)
 
@@ -103,7 +103,7 @@ def _pending_items(plan_id: str) -> list[dict]:
 
 
 def _is_stale(item: dict) -> str | None:
-    """§6.3: read the current state, compare it to what the plan assumed, refuse if moved."""
+    """Refuse an item whose configuration changed since it was planned."""
     expected = (item["payload"] or {}).get("expected_before")
     if not expected:
         return None
@@ -121,12 +121,7 @@ def _is_stale(item: dict) -> str | None:
 
 @router.post("/apply-plan")
 def apply_plan(body: Apply) -> dict:
-    """Applies each approved item on its own. One refusal does not block the rest.
-
-    One apply per plan at a time: a second call waits, then finds the items already
-    applied. The unique index on audit_log refuses a second live apply of an item even
-    if the lock is bypassed.
-    """
+    """Apply each approved item, one plan at a time."""
     with db.advisory_lock("apply_plan", body.plan_id):
         return _apply_pending(body)
 
@@ -165,7 +160,7 @@ def _apply_pending(body: Apply) -> dict:
 
 @router.post("/revert-action")
 def revert(body: Revert) -> dict:
-    """Available at any time, future dates only (§6.4)."""
+    """Revert an applied action for future dates."""
     if not body.reason.strip():
         raise HTTPException(400, {"error": "reason_required",
                                   "detail": "a revert requires a reason"})

@@ -1,4 +1,4 @@
-"""generate-plan and the run poll. The pipeline runs in the background, not in the request."""
+"""Start a plan run and poll it."""
 from __future__ import annotations
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
@@ -18,7 +18,7 @@ class GeneratePlan(BaseModel):
 
 
 def _generate(run_id: str, year: int, month: int) -> None:
-    """Runs after the response is sent. A dead worker is caught by the stale sweep."""
+    """Generate the plan in the background."""
     try:
         plan = candidates.build(year, month)
         budget = insights.RetryBudget(config.MAX_RETRIES_PER_PLAN)

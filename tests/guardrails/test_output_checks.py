@@ -1,4 +1,4 @@
-"""Deterministic planner checks. No model, no database."""
+"""Deterministic planner checks."""
 
 from guardrails import output_checks
 
@@ -119,18 +119,17 @@ def test_a_well_formed_response_passes_every_check():
 
 
 def test_a_model_cannot_be_asked_to_notice_an_absence():
-    """The reason completeness runs before the reviewer, not inside it."""
+    """An empty plan is caught."""
     r = _resp([])  # selected nothing, dropped nothing
     out = output_checks.check(CANDS, r)
     assert {p["kind"] for p in out["problems"]} == {"omission"}
     assert len(out["problems"]) == 2
 
 
-# --- regressions from the first real planner trace -------------------------
-# Every case below was a false positive that rejected a valid plan.
+# --- regressions: valid plans that were rejected ------------------------------
 
 def test_payload_figures_are_a_legitimate_source():
-    """Prices and move_pct are computed by the guardrails, not invented by the planner."""
+    """Payload prices and move_pct may be cited."""
     cands = [{"candidate_id": "p1", "experience_id": "E1", "rule_code": "season_baseline",
               "payload": {"target_kind": "peak", "price_before": 19.0,
                           "price_after": 22.0, "move_pct": 15.79},
@@ -179,7 +178,7 @@ def test_an_ungrounded_insight_is_not_a_source():
     assert not output_checks.check(cands, r, insights)["ok"]
 
 
-# --- the season baseline is the operator's policy, not the planner's call ---
+# --- season baseline -----------------------------------------------------------
 
 SEASON_CANDS = [
     {"candidate_id": "s1", "experience_id": "E1", "rule_code": "season_baseline",
@@ -211,7 +210,7 @@ def test_a_discretionary_candidate_may_still_be_dropped():
     assert output_checks.check(cands, r)["ok"]
 
 
-# --- omission: the checks that ask what is absent, not what is wrong ---
+# --- missing figures -----------------------------------------------------------
 
 C2_DROPPED = [{"candidate_id": "c2", "why": "waits a cycle"}]
 

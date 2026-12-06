@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Blocks a push that fails the unit tests, or the eval gate when model-facing files changed.
+# Runs the unit tests, and the eval gate when model-facing files changed.
 # Enable once per clone: git config core.hooksPath .githooks
 set -euo pipefail
 

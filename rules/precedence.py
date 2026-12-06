@@ -1,13 +1,12 @@
-"""Layer 3: one action per slot per cycle. Invisible levers before visible ones."""
+"""Layer 3: one action per slot."""
 
-# A channel change is one no guest sees; a price change is the one the operator gets asked
-# about. Two changes to one slot also make per-change attribution undeliverable.
+# Rule order, first wins.
 ORDER = ("unexposed", "dependent", "underpriced", "quiet")
 RANK = {code: i for i, code in enumerate(ORDER)}
 
 
 def select(candidates: list[dict]) -> tuple[list[dict], list[dict]]:
-    """Return (kept, superseded). One winner per (experience, weekday, slot_time)."""
+    """Return (kept, superseded), one action per slot."""
     by_slot: dict[tuple, list[dict]] = {}
     for c in candidates:
         by_slot.setdefault(

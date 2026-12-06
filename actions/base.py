@@ -1,5 +1,5 @@
-"""What every write action shares: the Action contract, the guardrail re-check, the
-ownership check, the audit_log row, and which dates still lie in the future."""
+"""Shared parts of the write actions: the Action contract, guardrail and ownership checks,
+audit logging, and future-date lookup."""
 from __future__ import annotations
 
 import datetime as dt
@@ -12,7 +12,7 @@ from guardrails import hard_limits
 
 
 def _assert_owned(rows: list[dict], date_ids: list[str], experience_id: str) -> None:
-    """Every date must exist and belong to this experience (§6.2.2)."""
+    """Check every date exists and belongs to the experience."""
     found = {str(r["id"]) for r in rows}
     missing = sorted(set(map(str, date_ids)) - found)
     if missing:
@@ -25,7 +25,7 @@ def _assert_owned(rows: list[dict], date_ids: list[str], experience_id: str) -> 
 
 
 def _guard(item: dict, payload: dict, *, has_bookings: bool = False) -> None:
-    """Approval does not bypass a guardrail, and neither does an edit."""
+    """Re-run the guardrails on the payload being applied."""
     month = int(str(item["target_month"])[5:7])
     verdict = hard_limits.apply_guardrails(
         {"experience_id": item["experience_id"], "action_type": item["action_type"],
@@ -53,25 +53,25 @@ class Action(ABC):
     @classmethod
     @abstractmethod
     def from_item(cls, item: dict, reason: str) -> Action:
-        """Resolve the item's payload into the rows this action will touch."""
+        """Build the action from a plan item."""
 
     @abstractmethod
     def apply(self) -> dict:
-        """Write the change and its audit_log row in one transaction."""
+        """Write the change and its audit_log row."""
 
     @staticmethod
     @abstractmethod
     def undo(write, row: dict) -> dict:
-        """Reverse the change recorded in this audit_log row, future dates only."""
+        """Reverse the change in this audit_log row for future dates."""
 
 
 def _now() -> dt.datetime:
-    """The reference time for 'future'. A function so tests can fix it."""
+    """Current UTC time."""
     return dt.datetime.now(dt.timezone.utc)
 
 
 def _future_ids(write, date_ids: list[str]) -> list[str]:
-    """Bookings already taken at a changed price stand; only future dates are restored."""
+    """The given dates that start after now."""
     if not date_ids:
         return []
     rows = write(
