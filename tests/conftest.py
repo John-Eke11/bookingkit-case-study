@@ -56,3 +56,39 @@ def pipeline():
         "season_candidates": season_cands, "slot_counts": slot_counts,
         "channels_by": channels_by, "caution_by": caution_by,
     }
+
+
+@pytest.fixture
+def rollback_db(monkeypatch):
+    """Route every db call through one connection whose transaction is rolled back.
+
+    Each db.transaction() becomes a savepoint inside it, so code under test commits as it
+    would in production while nothing reaches the database.
+    """
+    from contextlib import contextmanager
+
+    import psycopg
+    from psycopg.rows import dict_row
+
+    import config
+
+    conn = psycopg.connect(config.DATABASE_URL, row_factory=dict_row)
+
+    def query(sql, params=None):
+        with conn.cursor() as cur:
+            cur.execute(sql, params or {})
+            return [_db.jsonable(r) for r in cur.fetchall()] if cur.description else []
+
+    @contextmanager
+    def transaction():
+        with conn.transaction():
+            yield query
+
+    monkeypatch.setattr(_db, "query", query)
+    monkeypatch.setattr(_db, "execute", query)
+    monkeypatch.setattr(_db, "transaction", transaction)
+    try:
+        yield query
+    finally:
+        conn.rollback()
+        conn.close()

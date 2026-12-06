@@ -123,35 +123,13 @@ def apply_plan(body: Apply) -> dict:
 
     applied, refused = [], []
     for item in items:
-        payload = item["payload"] or {}
-        date_ids = payload.get("date_ids") or []
         stale = _is_stale(item)
         if stale:
             refused.append({"plan_item_id": str(item["id"]), "reason": "stale_plan",
                             "detail": stale})
             continue
         try:
-            if item["action_type"] == "assign_price_list":
-                pl = db.query_one(
-                    """select id from spreeblick.price_lists
-                        where experience_id = %(e)s::uuid and kind = %(k)s""",
-                    {"e": item["experience_id"], "k": payload.get("target_kind")})
-                if pl is None:
-                    raise StalePlan(f"no {payload.get('target_kind')} price list")
-                out = writes.assign_price_list(item, date_ids, str(pl["id"]), body.reason)
-            elif item["action_type"] == "set_quota":
-                out = writes.set_quota(
-                    item, date_ids, _allocations(item, payload),
-                    payload.get("valid_from") or str(item["target_month"]),
-                    payload.get("valid_to") or str(item["target_month"]),
-                    payload.get("release_days_before"), body.reason)
-            elif item["action_type"] == "move_time":
-                if not date_ids:
-                    raise StalePlan("no dates on this item")
-                out = writes.move_time(item, date_ids[0],
-                                       payload["new_start_at"], body.reason)
-            else:
-                raise StalePlan(f"unsupported action_type {item['action_type']!r}")
+            out = writes.command_for(item, body.reason).apply()
         except GuardrailRejection as e:
             refused.append({"plan_item_id": str(item["id"]), "reason": e.code,
                             "rejected_by": e.rejected_by, "detail": e.explanation})
@@ -163,33 +141,6 @@ def apply_plan(body: Apply) -> dict:
                             "action": item["action_type"], **out})
 
     return {"plan_id": body.plan_id, "applied": applied, "refused": refused}
-
-
-def _allocations(item: dict, payload: dict) -> list[dict]:
-    """A quota payload names a cap or a channel to add; both resolve to channel rows."""
-    if payload.get("allocations"):
-        return payload["allocations"]
-    if payload.get("add_channel"):
-        row = db.query_one("select id from spreeblick.channels where name = %(n)s",
-                           {"n": payload["add_channel"]})
-        if row is None:
-            raise StalePlan(f"no channel named {payload['add_channel']!r}")
-        return [{"channel_id": str(row["id"]),
-                 "quota_seats": payload.get("seats") or 0}]
-
-    cap = payload.get("cap_pct")
-    if cap is None:
-        raise StalePlan("quota payload names neither allocations, a channel nor a cap")
-    rows = db.query(
-        """select ca.channel_id, ca.quota_seats from spreeblick.channel_allocations ca
-             join spreeblick.channels c on c.id = ca.channel_id
-            where ca.experience_id = %(e)s::uuid and ca.date_id is null
-              and c.commission_pct > 0""",
-        {"e": item["experience_id"]})
-    if not rows:
-        raise StalePlan("no commissioned allocation to cap")
-    return [{"channel_id": str(r["channel_id"]),
-             "quota_seats": int((r["quota_seats"] or 0) * float(cap))} for r in rows]
 
 
 @router.post("/revert-action")

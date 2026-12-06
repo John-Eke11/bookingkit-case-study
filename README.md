@@ -134,7 +134,7 @@ Component evals for what can be specified up front:
 python eval/run.py            # grounder: 28/28
 python eval/run_reviewer.py   # reviewer: 9/9
 python -m eval.gate            # both, 5 repeats, against eval/thresholds.json
-pytest                        # 124 tests, no models, no network
+pytest                        # 134 tests, no models, no network
 ```
 
 The runners call the same `graphs/llm.py` bindings with the same schema and the same
@@ -223,6 +223,20 @@ simultaneously the control record and the training set.
 
 Revert restores future dates only. Bookings already taken at a changed price stand, and the
 response reports what was left alone rather than pretending otherwise.
+
+Each action type is one command class in `engine/writes.py` holding both halves of the
+change: `from_item` resolves the payload, `apply` writes it with its audit row, and `undo`
+reverses it. `undo` works only from what `apply` recorded in that audit row: a quota change
+logs the ids of the rows it inserted and its revert deletes exactly those, and a time move
+logs which departure it moved. Apply and revert both dispatch through one registry,
+`ACTIONS`, so a new action type is one class rather than three edits in three places.
+
+This layout came from three bugs the earlier split had hidden, each now covered by a test
+in `tests/test_write_roundtrip.py`: reverting a quota change on dates that already had one
+violated a NOT NULL constraint; reverting one quota change deleted another change's rows on
+the same dates; and reverting a time move rewrote every departure on the item, not the one
+that moved. The round-trip tests apply and revert against the live schema inside a
+transaction that is rolled back, so they leave nothing behind.
 
 ## Running it
 

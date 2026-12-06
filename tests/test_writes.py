@@ -103,11 +103,11 @@ def test_a_cap_pct_resolves_to_commissioned_channels():
             where pi.action_type = 'set_quota' limit 1""")
     if item is None:
         pytest.skip("no set_quota plan item seeded")
-    out = apply_api._allocations(item, {"cap_pct": 0.4})
+    out = writes._allocations(item, {"cap_pct": 0.4})
     assert out and all(a["quota_seats"] >= 0 for a in out)
     assert all({"channel_id", "quota_seats"} <= set(a) for a in out)
 
 
 def test_a_quota_payload_naming_nothing_is_a_stale_plan():
     with pytest.raises(StalePlan):
-        apply_api._allocations({"experience_id": "E1"}, {})
+        writes._allocations({"experience_id": "E1"}, {})
