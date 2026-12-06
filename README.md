@@ -25,7 +25,6 @@ api/                        HTTP routes, one file per screen
 
 metrics/                    SQL figures, no models
   sales.py                  fill, revenue and RevPAS per slot and per experience
-  analysis.py               the grouped analysis bundle (not mounted)
 
 rules/                      deterministic candidates, no models
   comparable_slots.py       layer 0: which slots can be compared year on year
@@ -35,14 +34,17 @@ rules/                      deterministic candidates, no models
   caution.py  rollup.py     risk appetite, and promoting findings to the experience
   candidates.py             runs the layers and returns the checked candidate set
 
-agents/                     the LangGraph workflows and what they need
-  insights_workflow.py      reader -> check -> grounder, bounded retry
-  recommend_workflow.py     planner -> check -> reviewer, bounded rework
-  models.py                 the model for each role, prompt versions
-  schemas.py                Pydantic boundaries for every model call
-  telemetry.py              token, latency and error recording
-  insight_bundles.py        the 16 metric bundles a plan reads
-  planner_context.py        everything the planner may cite
+workflows/                  the two LangGraph workflows and the inputs they build
+  insights.py               reader -> check -> grounder, bounded retry
+  insight_bundles.py        the 16 metric bundles the insights workflow reads
+  recommend.py              planner -> check -> reviewer, bounded rework
+  planner_context.py        everything the planner is allowed to cite
+
+llm/                        how the project calls language models
+  client.py                 one call per role on Bedrock: which model, retries, structured output
+  prompts.py                loads prompts/*.md and hashes them into each run's versions
+  schemas.py                the Pydantic shapes each model must return
+  telemetry.py              records tokens, latency and errors for every call
 
 prompts/                    one markdown file per role
 
@@ -62,7 +64,8 @@ evals/                      model evals and the CI gate
   gate.py  grounder_eval.py  reviewer_eval.py  thresholds.json
   datasets/                 labelled cases
 
-tests/                      same folders as the code: rules/ agents/ guardrails/ actions/ storage/ api/
+tests/                      same folders as the code: rules/ workflows/ llm/ guardrails/
+                            actions/ storage/ api/
 migrations/                 SQL applied with psql
 scripts/smoke.py            post-deploy check
 ```
@@ -73,8 +76,8 @@ Two LangGraph workflows, either side of a deterministic rules engine.
 
 ```
 rules/candidates.build()               SQL + rules  ->  candidates, each already guardrail-checked
-agents/insights_workflow.py      read->check->ground ->  one grounded reading per (experience, metric)
-agents/recommend_workflow.py     plan->check->review ->  which candidates to propose, and why
+workflows/insights.py            read->check->ground ->  one grounded reading per (experience, metric)
+workflows/recommend.py           plan->check->review ->  which candidates to propose, and why
 storage/plan_runs.finish()                          ->  plans, plan_insights, plan_items
 ```
 
@@ -114,7 +117,7 @@ reviewer gets the plan without the planner's `reasoning` scratchpad. A rework ro
 the planner its previous plan alongside the problems, because the problems alone name text
 it can no longer see.
 
-Telemetry is a callback (`agents/telemetry.py`), so no node imports the recorder and no
+Telemetry is a callback (`llm/telemetry.py`), so no node imports the recorder and no
 business logic knows it is being measured. It never raises: cost telemetry must not fail
 the thing it measures.
 
@@ -188,7 +191,7 @@ python -m evals.gate            # both, 5 repeats, against evals/thresholds.json
 pytest                        # all tests; -m "not db" for those that need nothing
 ```
 
-The runners call the same `agents/models.py` bindings with the same schema and the same
+The runners call the same `llm/client.py` bindings with the same schema and the same
 payload transforms the graphs use. They did not always: the grounder eval once scored a
 reasoning-first schema production never sent, and the reviewer eval once showed the judge
 the planner's scratchpad. An eval that tests a neighbouring configuration measures nothing.
@@ -233,8 +236,8 @@ it waved through.
 Where it runs:
 
 - **pre-push hook** (`.githooks/pre-push`, enable with `git config core.hooksPath .githooks`):
-  unit tests on every push, and the gate when prompts, agents, evals, rules, guardrails,
-  metrics or core changed. A failing gate blocks the push.
+  unit tests on every push, and the gate when prompts, workflows, llm, evals, rules,
+  guardrails, metrics or core changed. A failing gate blocks the push.
 - **GitHub Actions** (`.github/workflows/ci.yml`): unit tests, then the gate, on every push.
   Needs `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` repository secrets.
 - **Render** deploys `main` only after those checks pass (Auto-Deploy: *After CI checks
@@ -248,7 +251,7 @@ Where it runs:
 
 | Layer | Where | Needs |
 |---|---|---|
-| Unit: rules, guardrails, review checks, graph routing with the model stubbed | `tests/rules/test_rule_layers`, `tests/guardrails/`, `tests/agents/` | nothing |
+| Unit: rules, guardrails, review checks, graph routing with the model stubbed | `tests/rules/test_rule_layers`, `tests/guardrails/`, `tests/workflows/`, `tests/llm/` | nothing |
 | HTTP contract: status codes and error codes the frontend parses | `tests/api/` | partly the database |
 | Database integration: fixture findings, perturbations, write round-trips | `tests/rules/test_seeded_fixture`, `tests/rules/test_perturbation`, `tests/actions/`, `tests/storage/` | the database, rolled back |
 | Model behaviour | `evals/gate.py` | Bedrock |
@@ -362,14 +365,14 @@ rationalising it. But on an individual item the `candidate_id` comes **first**: 
 reasoning ahead of it, Qwen wrote prose and then attached an id to it, and in three runs it
 cited another candidate's prices once and placed the same candidate in both `selected` and
 `dropped` once. At item level the id is the subject the prose is about, so it has to be
-committed before the prose. Both orderings are asserted in `tests/agents/test_workflows.py`, because
-field order is a design decision and not cosmetics.
+committed before the prose. Both orderings are asserted in
+`tests/workflows/test_workflows.py`, because field order is a design decision and not
+cosmetics.
 
 ## What is not here
 
 No authentication — the service is unauthenticated by design for the demo and should not be
-treated as deployable as-is. The `analyze` workflow's grounder and eval exist but the
-endpoint is not mounted. Operator notes are seeded but unread: they drove date exclusions,
+treated as deployable as-is. Operator notes are seeded but unread: they drove date exclusions,
 and neither candidate model honoured them reliably enough to ship, so they were removed
 rather than left half-working. Bringing them back needs a check for omission rather than
 support.

@@ -2,9 +2,9 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from agents import models
 from core import config, db
 from core.errors import RateLimited
+from llm import prompts
 from storage import plan_runs
 
 pytestmark = pytest.mark.db
@@ -74,11 +74,11 @@ def test_a_run_records_the_prompts_and_models_behind_it(rollback_db, monkeypatch
     run = plan_runs.start(2027, 6)
     row = db.query_one("select versions from spreeblick.plan_runs where id = %(i)s::uuid",
                        {"i": run["id"]})
-    assert row["versions"] == models.versions()
+    assert row["versions"] == prompts.versions()
     assert set(row["versions"]["prompts"]) == set(config.MODEL_FOR_ROLE)
 
 
 def test_a_prompt_edit_changes_its_version(monkeypatch):
-    before = models.versions()["prompts"]["grounder"]
-    monkeypatch.setattr(models, "prompt", lambda name: "edited")
-    assert models.versions()["prompts"]["grounder"] != before
+    before = prompts.versions()["prompts"]["grounder"]
+    monkeypatch.setattr(prompts, "prompt", lambda name: "edited")
+    assert prompts.versions()["prompts"]["grounder"] != before

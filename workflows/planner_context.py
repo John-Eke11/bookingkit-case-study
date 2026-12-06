@@ -1,6 +1,6 @@
 """The planner's context: everything it may cite, and nothing it may not.
 
-Deterministic. The plan/check/review graph is in agents/recommend_workflow.py.
+Deterministic. The plan/check/review graph is in workflows/recommend.py.
 """
 from __future__ import annotations
 

@@ -4,10 +4,10 @@ from __future__ import annotations
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
 from pydantic import BaseModel
 
-from agents import insights_workflow, recommend_workflow
 from core import config, db
 from rules import candidates
 from storage import plan_runs
+from workflows import insights, recommend
 
 router = APIRouter(prefix="/api", tags=["plan"])
 
@@ -21,10 +21,10 @@ def _generate(run_id: str, year: int, month: int) -> None:
     """Runs after the response is sent. A dead worker is caught by the stale sweep."""
     try:
         plan = candidates.build(year, month)
-        budget = insights_workflow.RetryBudget(config.MAX_RETRIES_PER_PLAN)
-        ins = insights_workflow.build(plan, run_id=run_id, budget=budget)
-        result = recommend_workflow.run(plan, ins, run_id=run_id)
-        plan_runs.finish(run_id, plan, ins, result, insights_workflow.quality(ins, budget))
+        budget = insights.RetryBudget(config.MAX_RETRIES_PER_PLAN)
+        ins = insights.build(plan, run_id=run_id, budget=budget)
+        result = recommend.run(plan, ins, run_id=run_id)
+        plan_runs.finish(run_id, plan, ins, result, insights.quality(ins, budget))
     except Exception as e:  # noqa: BLE001
         plan_runs.fail(run_id, f"{type(e).__name__}: {e}")
 

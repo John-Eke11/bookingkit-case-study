@@ -31,11 +31,11 @@ from typing import Any, TypedDict
 from langgraph.graph import END, StateGraph
 from langgraph.types import Command
 
-from agents import models
-from agents.schemas import Figure, Reading, Verdict
 from core import config
 from core.errors import API_ERRORS, PARSE_ERRORS
 from guardrails import output_checks
+from llm import client, prompts
+from llm.schemas import Figure, Reading, Verdict
 
 FORMAT_FEEDBACK = ("Your previous response did not match the required JSON structure. "
                    "Return exactly one object with the fields described.")
@@ -102,9 +102,9 @@ def _read(state: InsightState) -> Command:
         user += f"\n\nYour previous reading was rejected. Fix this and rewrite:\n{state['feedback']}"
 
     try:
-        out: Reading = models.invoke(
+        out: Reading = client.invoke(
             "reader", Reading,
-            [("system", models.prompt("reader-plan")), ("human", user)],
+            [("system", prompts.prompt("reader-plan")), ("human", user)],
             ref_id=state.get("run_id"))
     except API_ERRORS as e:
         return _stop(e)
@@ -143,9 +143,9 @@ def _ground(state: InsightState) -> Command:
     user = grounder_input(state["sources"], state.get("reading"))
 
     try:
-        out: Verdict = models.invoke(
+        out: Verdict = client.invoke(
             "grounder", Verdict,
-            [("system", models.prompt("grounder")), ("human", user)],
+            [("system", prompts.prompt("grounder")), ("human", user)],
             ref_id=state.get("run_id"))
     except API_ERRORS as e:
         return _stop(e)
@@ -199,7 +199,7 @@ def build(plan: dict, run_id: str | None = None,
     state with another, and is invoked as its own small graph, so a fan-out node would add
     a reducer and a parent graph without changing what runs.
     """
-    from agents.insight_bundles import jobs_for
+    from workflows.insight_bundles import jobs_for
 
     states: list[InsightState] = [
         {"experience_id": e["id"], "experience": e["title"], "metric": metric,

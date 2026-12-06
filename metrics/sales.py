@@ -3,16 +3,12 @@ from __future__ import annotations
 
 from core import db
 
-# Two peer means, deliberately named apart:
-#   peer_mean_fill_rate_within_experience -- other slots of the same experience (rules)
-#   peer_mean_fill_rate                   -- other groups of the bundle (analyze)
-
 # Seats, revenue and sellout exclude cancelled/no-show; n_bookings and cancellation_rate
 # count every status.
-ACTIVE = "b.status not in ('cancelled','no_show')"
+_ACTIVE = "b.status not in ('cancelled','no_show')"
 
 # A slot is a (weekday, slot_time) pair within one experience, not a dates row.
-DEPARTURE_CTES = f"""
+_DEPARTURE_CTES = f"""
     dep as (
       select h.*, e.max_participants as cap
         from spreeblick.history h
@@ -36,7 +32,7 @@ DEPARTURE_CTES = f"""
         from dep d
         join spreeblick.bookings b on b.date_id = d.date_id
         join spreeblick.channels c on c.id = b.channel_id
-       where {ACTIVE}
+       where {_ACTIVE}
          and (%(channel_ids)s::uuid[] is null or b.channel_id = any(%(channel_ids)s::uuid[]))
        group by d.date_id
     ),
@@ -49,7 +45,7 @@ DEPARTURE_CTES = f"""
              ) as running
         from dep d
         join spreeblick.bookings b on b.date_id = d.date_id
-       where {ACTIVE}
+       where {_ACTIVE}
          and (%(channel_ids)s::uuid[] is null or b.channel_id = any(%(channel_ids)s::uuid[]))
     ),
     sellout as (
@@ -72,7 +68,7 @@ DEPARTURE_CTES = f"""
 """
 
 
-def base_params(year: int, month: int, experience_id: str | None = None,
+def _base_params(year: int, month: int, experience_id: str | None = None,
                  channel_ids: list[str] | None = None) -> dict:
     return {"year": year, "month": month,
             "experience_id": experience_id,
@@ -88,7 +84,7 @@ def slot_metrics(year: int, month: int, experience_id: str | None = None) -> lis
     db.assert_in_range(year, month)
     return db.query(
         f"""
-        with {DEPARTURE_CTES},
+        with {_DEPARTURE_CTES},
         slot as (
           select d.experience_id, d.experience, d.weekday, d.slot_time,
                  count(*)::int                                   as departures,
@@ -123,7 +119,7 @@ def slot_metrics(year: int, month: int, experience_id: str | None = None) -> lis
           from slot s
          order by s.experience, s.weekday, s.slot_time
         """,
-        base_params(year, month, experience_id),
+        _base_params(year, month, experience_id),
     )
 
 
@@ -154,7 +150,7 @@ def experience_metrics(year: int, month: int, experience_id: str | None = None) 
     db.assert_in_range(year, month)
     base = db.query(
         f"""
-        with {DEPARTURE_CTES}
+        with {_DEPARTURE_CTES}
         select d.experience_id, d.experience,
                count(*)::int                                as departures,
                sum(d.capacity)::int                         as capacity_seats,
@@ -174,7 +170,7 @@ def experience_metrics(year: int, month: int, experience_id: str | None = None) 
          group by d.experience_id, d.experience
          order by d.experience
         """,
-        base_params(year, month, experience_id),
+        _base_params(year, month, experience_id),
     )
 
     alloc = db.query(

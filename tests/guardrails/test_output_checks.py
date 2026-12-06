@@ -1,5 +1,4 @@
 """Deterministic planner checks. No model, no database."""
-import pytest
 
 from guardrails import output_checks
 

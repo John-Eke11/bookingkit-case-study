@@ -9,11 +9,11 @@ import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
-from agents import models, telemetry
-from agents.recommend_workflow import reviewer_input  # noqa: E402
-from agents.schemas import Review  # noqa: E402
 from core import config  # noqa: E402
 from core import db  # noqa: E402
+from llm import client, telemetry
+from llm.schemas import Review  # noqa: E402
+from workflows.recommend import reviewer_input  # noqa: E402
 
 telemetry.ENABLED = False
 
@@ -34,7 +34,7 @@ def evaluate(model: str | None = None) -> tuple[list[dict], dict]:
         user = reviewer_input({**c, "SEASON": shared["SEASON"]}, c["PLAN"])
         t0 = time.monotonic()
         try:
-            out = models.invoke("reviewer", Review,
+            out = client.invoke("reviewer", Review,
                              [("system", system), ("human", user)],
                              include_raw=True)
             latency.append(int((time.monotonic() - t0) * 1000))

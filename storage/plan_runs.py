@@ -5,6 +5,7 @@ import psycopg
 
 from core import config, db
 from core.errors import RateLimited
+from llm import prompts
 from metrics import sales
 
 # plan_items.action_type is constrained to these three; add_exposure is not legal.
@@ -96,8 +97,7 @@ def _check_daily_cap() -> None:
 
 
 def _versions() -> dict:
-    from agents import models
-    return models.versions()
+    return prompts.versions()
 
 
 def fail(run_id: str, error: str) -> None:

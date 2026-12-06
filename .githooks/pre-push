@@ -4,7 +4,7 @@
 set -euo pipefail
 
 PY=".venv/bin/python"; [ -x "$PY" ] || PY="python3"
-MODEL_PATHS='^(prompts/|agents/|evals/|rules/|guardrails/|metrics/|core/|requirements\.txt)'
+MODEL_PATHS='^(prompts/|workflows/|llm/|evals/|rules/|guardrails/|metrics/|core/|requirements\.txt)'
 ZERO=0000000000000000000000000000000000000000
 
 changed=""

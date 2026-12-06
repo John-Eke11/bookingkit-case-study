@@ -1,7 +1,7 @@
 """The metric bundles a plan implies: 4 experiences x 4 metrics.
 
 Deterministic. The model calls that turn a bundle into a grounded reading are in
-agents/insights_workflow.py.
+workflows/insights.py.
 """
 from __future__ import annotations
 

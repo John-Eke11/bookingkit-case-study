@@ -3,7 +3,7 @@ import uuid
 
 import botocore.exceptions
 
-from agents import telemetry
+from llm import telemetry
 
 
 def _capture(monkeypatch) -> list[dict]:

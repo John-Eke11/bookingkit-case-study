@@ -10,11 +10,11 @@ from collections import Counter, defaultdict
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
-from agents import models, telemetry
-from agents.insights_workflow import grounder_input  # noqa: E402
-from agents.schemas import Verdict, VerdictWithReasoning  # noqa: E402
 from core import config  # noqa: E402
 from core import db  # noqa: E402
+from llm import client, telemetry
+from llm.schemas import Verdict, VerdictWithReasoning  # noqa: E402
+from workflows.insights import grounder_input  # noqa: E402
 
 telemetry.ENABLED = False
 
@@ -43,8 +43,8 @@ def evaluate(model: str | None = None, only: str | None = None,
         user = grounder_input(c["source_values"], c["narrative"])
         t0 = time.monotonic()
         try:
-            out = models.invoke("grounder", sch, [("system", system), ("human", user)],
-                             workflow="analyze", include_raw=True)
+            out = client.invoke("grounder", sch, [("system", system), ("human", user)],
+                             include_raw=True)
             latency.append(int((time.monotonic() - t0) * 1000))
             if out["parsing_error"] is not None or out["parsed"] is None:
                 raise ValueError(f"unparseable: {out['parsing_error']}")

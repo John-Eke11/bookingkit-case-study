@@ -1,4 +1,4 @@
-"""One structured-output runnable per role.
+"""One structured-output model call per role, on Bedrock.
 
 `method="json_schema"` is not the library default but is the only path all four roles
 share: Qwen3-32B returns None under `function_calling` (it has no tool-calling support),
@@ -11,18 +11,14 @@ has already spent its attempts, and a second layer would multiply them.
 from __future__ import annotations
 
 import functools
-import hashlib
-import pathlib
 from typing import TypeVar
 
 from botocore.config import Config
 from langchain_aws import ChatBedrockConverse
 from pydantic import BaseModel
 
-from agents.telemetry import ModelCallRecorder
 from core import config
-
-PROMPTS = pathlib.Path(__file__).parent.parent / "prompts"
+from llm.telemetry import ModelCallRecorder
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -32,23 +28,6 @@ TRANSPORT = Config(retries={"mode": "standard", "total_max_attempts": 3},
                    connect_timeout=10, read_timeout=120)
 
 MAX_TOKENS = {"reader": 2048, "grounder": 1024, "planner": 4000, "reviewer": 8000}
-
-
-@functools.cache
-def prompt(name: str) -> str:
-    return (PROMPTS / f"{name}.md").read_text()
-
-
-# The prompt each role is given.
-PROMPT_FOR_ROLE = {"reader": "reader-plan", "grounder": "grounder",
-                   "planner": "planner", "reviewer": "reviewer"}
-
-
-def versions() -> dict:
-    """What produced a run: a short hash of each role's prompt, and each role's model."""
-    return {"prompts": {role: hashlib.sha256(prompt(name).encode()).hexdigest()[:12]
-                        for role, name in PROMPT_FOR_ROLE.items()},
-            "models": dict(config.MODEL_FOR_ROLE)}
 
 
 @functools.cache

@@ -141,25 +141,3 @@ def baseline_for(year: int, month: int) -> tuple[int, int]:
     if b not in config.YEARS:
         raise OutOfRange(b, month)
     return b, month
-
-
-def data_version(year: int, month: int, experience_ids: list[str] | None = None) -> str:
-    """Cache key that changes with the data. The cast and coalesce are both required."""
-    row = query_one(
-        """
-        select coalesce(max(b.created_at)::text, 'none') || ':' || count(*)::text as v
-          from spreeblick.bookings b
-          join spreeblick.dates d on d.id = b.date_id
-         where extract(year  from d.start_at) = %(y)s
-           and extract(month from d.start_at) = %(m)s
-           and (%(ids)s::uuid[] is null or d.experience_id = any(%(ids)s::uuid[]))
-        """,
-        {"y": year, "m": month, "ids": experience_ids or None},
-    )
-    return row["v"]
-
-
-def filters_hash(resolved: dict) -> str:
-    """Stable hash of a resolved filter set; sort_keys makes key order irrelevant."""
-    canonical = json.dumps(resolved, sort_keys=True, separators=(",", ":"), default=str)
-    return hashlib.sha256(canonical.encode()).hexdigest()

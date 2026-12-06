@@ -23,11 +23,11 @@ from typing import TypedDict
 from langgraph.graph import END, StateGraph
 from langgraph.types import Command
 
-from agents import models
-from agents.schemas import Plan, Review
 from core import config
 from core.errors import API_ERRORS, PARSE_ERRORS
 from guardrails import output_checks
+from llm import client, prompts
+from llm.schemas import Plan, Review
 
 FINAL_STATUSES = frozenset({"passed", "unresolved", "skipped"})
 
@@ -69,8 +69,8 @@ def _plan(state: PlanState) -> Command:
                  + json.dumps(state["feedback"], indent=2, default=str))
 
     try:
-        out: Plan = models.invoke("planner", Plan,
-                               [("system", models.prompt("planner")), ("human", user)],
+        out: Plan = client.invoke("planner", Plan,
+                               [("system", prompts.prompt("planner")), ("human", user)],
                                ref_id=state.get("run_id"))
     except (API_ERRORS + PARSE_ERRORS) as e:
         if state.get("response") is None:
@@ -105,8 +105,8 @@ def _check(state: PlanState) -> Command:
 def _review(state: PlanState) -> Command:
     user = reviewer_input(state["ctx"], state["response"])
     try:
-        out: Review = models.invoke("reviewer", Review,
-                                 [("system", models.prompt("reviewer")), ("human", user)],
+        out: Review = client.invoke("reviewer", Review,
+                                 [("system", prompts.prompt("reviewer")), ("human", user)],
                                  ref_id=state.get("run_id"))
     except (API_ERRORS + PARSE_ERRORS) as e:
         # A reviewer that cannot answer is a skipped gate, named as one, not a pass.
@@ -143,7 +143,7 @@ GRAPH = build_graph()
 
 def run(plan: dict, insights: list[dict], run_id: str | None = None) -> dict:
     """Same contract as the planner it replaced, so plan_runs.finish is unchanged."""
-    from agents.planner_context import context_for
+    from workflows.planner_context import context_for
 
     state: PlanState = {
         "ctx": context_for(plan, insights),
