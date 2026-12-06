@@ -5,13 +5,14 @@ import argparse
 import json
 import pathlib
 import sys
+import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
-import bedrock  # noqa: E402
 import config  # noqa: E402
 import db  # noqa: E402
-from engine.planner import REVIEWER_SCHEMA  # noqa: E402
+from graphs import llm  # noqa: E402
+from graphs.schemas import Review  # noqa: E402
 
 CASES = pathlib.Path(__file__).parent / "reviewer.json"
 PROMPT = pathlib.Path(__file__).parent.parent / "prompts" / "reviewer.md"
@@ -24,24 +25,29 @@ def run(model: str | None = None) -> int:
     if model:
         config.MODEL_FOR_ROLE["reviewer"] = model
 
+    runnable = llm.structured("reviewer", Review, include_raw=True)
     results, tokens, latency = [], {"in": 0, "out": 0}, []
     for c in cases:
         payload = {"CANDIDATES": c["CANDIDATES"], "INSIGHTS": c["INSIGHTS"],
                    "GOALS": c["GOALS"],
                    "SEASON": shared["SEASON"], "PLAN": c["PLAN"]}
+        t0 = time.monotonic()
         try:
-            out = bedrock.converse("reviewer", system, json.dumps(payload, indent=2),
-                                   REVIEWER_SCHEMA, max_tokens=8000, workflow="plan")
-            d = out["data"]
-            tokens["in"] += out["usage"].get("inputTokens", 0)
-            tokens["out"] += out["usage"].get("outputTokens", 0)
-            latency.append(out["latency_ms"])
-            kinds = [p.get("kind") for p in d.get("problems", [])]
+            out = runnable.invoke(
+                [("system", system), ("human", json.dumps(payload, indent=2))])
+            latency.append(int((time.monotonic() - t0) * 1000))
+            if out["parsing_error"] is not None or out["parsed"] is None:
+                raise ValueError(f"unparseable: {out['parsing_error']}")
+            d: Review = out["parsed"]
+            usage = getattr(out["raw"], "usage_metadata", None) or {}
+            tokens["in"] += usage.get("input_tokens") or 0
+            tokens["out"] += usage.get("output_tokens") or 0
+            kinds = [p.kind for p in d.problems]
             if c["expect_kind"] is None:
-                ok, got = d["pass"] is True, "pass" if d["pass"] else f"fail{kinds}"
+                ok, got = d.passed is True, "pass" if d.passed else f"fail{kinds}"
             else:
-                ok = d["pass"] is False and c["expect_kind"] in kinds
-                got = "pass" if d["pass"] else f"fail{kinds}"
+                ok = d.passed is False and c["expect_kind"] in kinds
+                got = "pass" if d.passed else f"fail{kinds}"
             err = None
         except Exception as e:  # noqa: BLE001
             ok, got, err = False, "error", str(e)[:90]

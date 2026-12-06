@@ -3,6 +3,12 @@ fastapi>=0.115
 uvicorn[standard]>=0.34
 psycopg[binary,pool]>=3.2.10
 boto3>=1.35
+
+# The graphs. langchain-aws is the Bedrock Converse binding; json_schema structured
+# output is the only method all four roles share.
+langgraph>=1.2
+langchain-aws>=1.10
+langchain-core>=1.9
 python-dotenv>=1.0
 pydantic>=2.10
 pytest>=8.3

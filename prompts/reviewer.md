@@ -35,14 +35,14 @@ Return JSON with the fields in this order:
 
 {
   "reasoning": "<go through the three checks in order before deciding>",
-  "pass": true|false,
+  "passed": true|false,
   "problems": [
     { "plan_item_id": "<id>",
-      "kind": "unsupported_figure | ignored_note | goal_as_commitment | incoherent | omission",
+      "kind": "unsupported_figure | goal_as_commitment | incoherent | omission",
       "what": "<the specific text that is wrong>",
       "fix": "<what the planner should do instead>" }
   ]
 }
 
-`problems` must be empty when `pass` is true, and must name at least one problem when it is
+`problems` must be empty when `passed` is true, and must name at least one problem when it is
 false.

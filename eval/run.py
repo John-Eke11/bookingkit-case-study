@@ -5,29 +5,23 @@ import argparse
 import json
 import pathlib
 import sys
+import time
 from collections import Counter, defaultdict
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
-import bedrock  # noqa: E402
 import config  # noqa: E402
 import db  # noqa: E402
+from graphs import llm  # noqa: E402
+from graphs.schemas import Verdict, VerdictWithReasoning  # noqa: E402
 
 CASES = pathlib.Path(__file__).parent / "grounding.json"
 PROMPT = pathlib.Path(__file__).parent.parent / "prompts" / "grounder.md"
 
-def schema(reasoning_first: bool) -> dict:
+def schema(reasoning_first: bool):
     """Field order is generation order, so a verdict written first cannot be conditioned
-    on the reasoning that follows it. Kept switchable so the claim can be measured."""
-    props = {"pass": {"type": "boolean"},
-             "offending": {"type": ["string", "null"]},
-             "why": {"type": ["string", "null"]}}
-    order = ["pass", "offending", "why"]
-    if reasoning_first:
-        props = {"reasoning": {"type": "string"}, **props}
-        order = ["reasoning", *order]
-    return {"type": "object", "properties": props,
-            "required": order, "additionalProperties": False}
+    on the reasoning that follows it. Kept switchable so the claim stays measurable."""
+    return VerdictWithReasoning if reasoning_first else Verdict
 
 
 def run(model: str | None = None, only: str | None = None,
@@ -39,19 +33,23 @@ def run(model: str | None = None, only: str | None = None,
     if model:
         config.MODEL_FOR_ROLE["grounder"] = model
 
-    sch = schema(reasoning_first)
+    runnable = llm.structured("grounder", schema(reasoning_first),
+                              workflow="analyze", include_raw=True)
     results, by_kind, tokens, latency = [], defaultdict(Counter), Counter(), []
     for c in cases:
         user = (f"SOURCE_VALUES: {json.dumps(c['source_values'])}\n"
                 f"NARRATIVE: \"{c['narrative']}\"")
+        t0 = time.monotonic()
         try:
-            out = bedrock.converse("grounder", system, user, sch,
-                                   max_tokens=400, workflow="analyze")
-            got = bool(out["data"]["pass"])
+            out = runnable.invoke([("system", system), ("human", user)])
+            latency.append(int((time.monotonic() - t0) * 1000))
+            if out["parsing_error"] is not None or out["parsed"] is None:
+                raise ValueError(f"unparseable: {out['parsing_error']}")
+            got = bool(out["parsed"].passed)
             ok = got == c["expect"]
-            tokens["in"] += out["usage"].get("inputTokens", 0)
-            tokens["out"] += out["usage"].get("outputTokens", 0)
-            latency.append(out["latency_ms"])
+            usage = getattr(out["raw"], "usage_metadata", None) or {}
+            tokens["in"] += usage.get("input_tokens") or 0
+            tokens["out"] += usage.get("output_tokens") or 0
             err = None
         except Exception as e:  # noqa: BLE001
             got, ok, err = None, False, str(e)[:80]

@@ -9,12 +9,43 @@ The point of interest is the division of labour: **nothing a model says changes 
 
 ## How a plan is produced
 
+Two LangGraph graphs, either side of a deterministic rules engine.
+
 ```
-pipeline.build()    SQL + rules engine   ->  candidates, each already guardrail-checked
-insights.build()    reader -> grounder   ->  one grounded reading per (experience, metric)
-planner.run()       planner -> review    ->  which candidates to propose, and why
-persist.finish()                         ->  plans, plan_insights, plan_items
+engine/pipeline.build()      SQL + rules  ->  candidates, each already guardrail-checked
+graphs/insights.py           read->ground ->  one grounded reading per (experience, metric)
+graphs/recommend.py    plan->check->review ->  which candidates to propose, and why
+engine/persist.finish()                   ->  plans, plan_insights, plan_items
 ```
+
+```
+insights:     read ──> ground ──> END          recommend:  plan ──> check ──> review ──> END
+                ^         │                                  ^        │          │
+                └─────────┘ bounded retry                    └────────┴──────────┘ rework
+```
+
+**No edge is chosen by a model.** Every branch is a comparison on graph state: did the
+grounder pass, are retries left, did the deterministic checks find anything. Asking a model
+"what next?" on each hop buys latency, spend and nondeterminism, and makes a bad run
+impossible to explain — you cannot tell whether the data was wrong or the router had an off
+day.
+
+`check` is a node, not a tool the planner may call. The checks are free and reproducible,
+so running them is not a decision worth delegating, and a model that can choose whether to
+be checked is not checked. The reviewer only ever sees a plan that already survived them.
+
+### Layout
+
+| Path | Holds |
+|---|---|
+| `engine/` | everything deterministic: rules, guardrails, precedence, the checks, persistence |
+| `graphs/` | the two graphs, the Pydantic boundaries, the role-to-model bindings, telemetry |
+| `prompts/` | one markdown file per role |
+| `eval/` | labelled cases and their runners, which call the same graph bindings |
+
+Telemetry is a callback (`graphs/telemetry.py`), so no node imports the recorder and no
+business logic knows it is being measured. It never raises: cost telemetry must not fail
+the thing it measures.
 
 Every figure in a proposal is computed in SQL and checked against the operator's own limits
 before any model sees it. A model selects among pre-validated candidates and explains the
@@ -46,7 +77,10 @@ stages.
 | Planner | `qwen.qwen3-32b-v1:0` | 1-2 | selection over a bounded candidate list |
 | Reviewer | `zai.glm-5` | 1-2 | judging whether the planner's output is sound |
 
-Models were chosen by measuring them, not by reputation. Bedrock, `us-east-1`.
+Models were chosen by measuring them, not by reputation. Bedrock, `us-east-1`, bound
+through `ChatBedrockConverse` with `method="json_schema"` — not the library default, but the
+only path all four roles share: Qwen3-32B returns `None` under `function_calling` because it
+has no tool-calling support, and `json_mode` leaves the schema unenforced at the provider.
 
 A reader's reading is only kept if the grounder passes it, with bounded retries that feed
 the grounder's own reason back as feedback. Ungrounded readings are dropped, not shown.
@@ -60,8 +94,11 @@ Three findings worth recording, because they are the kind that benchmarks do not
   `reasoning_effort: high` it returns a reasoning block and no text block at all, at 4k
   through 32k budgets. Every DeepSeek figure that beats GLM-5 is V3.2-*Thinking*, which is
   the configuration that cannot return an answer here.
-- **A reasoning model returns two content blocks.** Select the text block by searching for
-  it, never by index.
+- **An open mapping comes back empty.** Under strict `json_schema`, a `dict[str, float]`
+  field yields `{}` and the figures are silently lost. A list of named values survives.
+- **A free-text classification cannot be evaluated.** Left unconstrained, GLM-5 labelled the
+  same defect `false_negative`, `insufficient_justification` and `logic_mismatch` across
+  three runs. Every classification is a `Literal`.
 
 ## Evaluation
 
@@ -73,10 +110,13 @@ Component evals for what can be specified up front:
 - `eval/reviewer.json` — 5 labelled plans. The ship gate requires catching every bad one.
 
 ```bash
-python eval/run.py            # grounder
-python eval/run_reviewer.py   # reviewer
-pytest                        # 96 tests, no models
+python eval/run.py            # grounder: 28/28
+python eval/run_reviewer.py   # reviewer: 5/5
+pytest                        # 111 tests, no models, no network
 ```
+
+The runners call the same `graphs/llm.py` bindings the graphs do, so an eval exercises the
+real path rather than a parallel one.
 
 Known soft spot: `drop-justified-by-a-restatement` is caught in about 5 of 6 runs even at
 `temperature: 0`. It asks whether a cited figure is a *consequence* of the finding it is
@@ -130,9 +170,22 @@ full surface.
 
 ## Measured cost and latency
 
-Per plan: ~104 reader calls and ~104 grounder calls across retries, 1-2 planner, 1-2
-reviewer. Roughly 8-10 cents. End to end 127-147 seconds, dominated by the 16-way insight
-fan-out rather than by the planner.
+Per plan: 16 reader calls plus retries, 16 grounder calls plus retries, 1-2 planner, 1-2
+reviewer. Roughly 8-10 cents. End to end **95 seconds** through the API path, down from
+127-147 on the hand-rolled client, dominated by the 16-way insight fan-out rather than by
+the planner.
+
+Field order carries a measurable cost. The grounder states its verdict first, which is
+3.2x fewer output tokens than reasoning-first and changed exactly one case in 28.
+
+Field order also decides correctness, and not always in the same direction. `reasoning`
+comes first on the whole plan, so deliberation conditions the answer rather than
+rationalising it. But on an individual item the `candidate_id` comes **first**: with
+reasoning ahead of it, Qwen wrote prose and then attached an id to it, and in three runs it
+cited another candidate's prices once and placed the same candidate in both `selected` and
+`dropped` once. At item level the id is the subject the prose is about, so it has to be
+committed before the prose. Both orderings are asserted in `tests/test_graphs.py`, because
+field order is a design decision and not cosmetics.
 
 ## What is not here
 

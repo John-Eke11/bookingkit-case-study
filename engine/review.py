@@ -25,6 +25,11 @@ def completeness(candidates: list[dict], selected: list[dict],
     return sorted({str(c["candidate_id"]) for c in candidates} - accounted)
 
 
+def double_counted(selected: list[dict], dropped: list[dict]) -> list[str]:
+    """Candidate ids the planner both selected and dropped."""
+    return sorted(_ids(selected) & _ids(dropped))
+
+
 def invented_selections(candidates: list[dict], selected: list[dict]) -> list[str]:
     """Selected ids that were never offered."""
     offered = {str(c["candidate_id"]) for c in candidates}
@@ -144,6 +149,10 @@ def check(candidates: list[dict], response: dict,
     for cid in completeness(candidates, selected, dropped):
         problems.append({"kind": "omission", "candidate_id": cid,
                          "what": "accounted for in neither selected nor dropped"})
+    for cid in double_counted(selected, dropped):
+        problems.append({"kind": "omission", "candidate_id": cid,
+                         "what": "appears in both selected and dropped",
+                         "fix": f"decide {cid} one way and remove the other entry"})
     for cid in invented_selections(candidates, selected):
         problems.append({"kind": "invented_action", "candidate_id": cid,
                          "what": "selected an id that was never offered"})
@@ -160,7 +169,11 @@ def check(candidates: list[dict], response: dict,
     for cid in wrongly_dropped(candidates, dropped):
         problems.append({"kind": "dropped_non_discretionary", "candidate_id": cid,
                          "what": "a season_baseline candidate is the operator's own "
-                                 "configured policy and may not be dropped"})
+                                 "configured policy and may not be dropped",
+                         "fix": f"move {cid} from dropped into selected and write its "
+                                f"reasoning as the season map applied: name the band, "
+                                f"the price before and after, and the move percent "
+                                f"from its payload"})
 
     for s in selected:
         cid = str(s.get("candidate_id"))

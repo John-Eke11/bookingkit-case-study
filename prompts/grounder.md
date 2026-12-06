@@ -38,9 +38,9 @@ Return JSON with the fields in this order:
 
 {
   "reasoning": "<check the narrative clause by clause against SOURCE_VALUES before deciding>",
-  "pass": true|false,
+  "passed": true|false,
   "offending": "<the exact phrase that fails>"|null,
   "why": "<short>"|null
 }
 
-`offending` and `why` must be filled when `pass` is false, and null when it is true.
+`offending` and `why` must be filled when `passed` is false, and null when it is true.

@@ -5,7 +5,8 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
 from pydantic import BaseModel
 
 import db
-from engine import insights, persist, pipeline, planner
+from engine import persist, pipeline
+from graphs import insights, recommend
 
 router = APIRouter(prefix="/api", tags=["plan"])
 
@@ -20,7 +21,7 @@ def _generate(run_id: str, year: int, month: int) -> None:
     try:
         plan = pipeline.build(year, month)
         ins = insights.build(plan, run_id=run_id)
-        result = planner.run(plan, ins, run_id=run_id)
+        result = recommend.run(plan, ins, run_id=run_id)
         persist.finish(run_id, plan, ins, result)
     except Exception as e:  # noqa: BLE001
         persist.fail(run_id, f"{type(e).__name__}: {e}")
