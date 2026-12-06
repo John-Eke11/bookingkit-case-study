@@ -66,7 +66,6 @@ evals/                      model evals and the CI gate
 
 tests/                      same folders as the code: rules/ workflows/ llm/ guardrails/
                             actions/ storage/ api/
-migrations/                 SQL applied with psql
 scripts/smoke.py            post-deploy check
 ```
 
@@ -346,8 +345,6 @@ error, such as `ClientError:ThrottlingException`. The evals do not write to it, 
 describes production only. `GET /api/ops/metrics?days=7` summarises runs by status with
 their degraded count and grounded share, calls by role with error rate and p50/p95
 latency, errors by kind, and the day's use of the run cap.
-
-Schema changes live in `migrations/` and are applied with `psql -f`.
 
 ## Measured cost and latency
 
