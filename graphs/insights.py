@@ -1,25 +1,40 @@
 """The insight graph: Qwen reads one metric bundle, GLM-5 grounds it, bounded retry.
 
-    read ──> ground ──> END (grounded)
-      ^         │
-      └─────────┘  only while attempts remain; the grounder's own reason is the feedback
+    read ──> check ──> ground ──> END (grounded)
+      ^        │          │
+      └────────┴──────────┘  only while attempts remain
 
-Routing is a comparison on state, never a model's choice. An ungrounded bundle degrades
-to a dropped insight rather than failing the plan.
+Routing is a comparison on state, never a model's choice. Each failure class has one
+response:
+
+    a claimed figure is not in the bundle -> re-read, naming the figure (no model call)
+    grounder rejects the narrative        -> re-read, with the grounder's reason
+    response does not fit the schema      -> re-read, told only that the format was wrong
+    API error                             -> stop; the client already retried it
+
+`check` compares the reader's structured `figures_used` with the bundle, exactly. It does
+not scan the prose: on the 16 real readings a numeral scan flagged one that the grounder
+correctly passed ("the only slot below 50%"), while the structured comparison flagged none.
+
+An ungrounded bundle degrades to a dropped insight rather than failing the plan.
 """
 from __future__ import annotations
 
 import json
 from concurrent.futures import ThreadPoolExecutor
-from typing import Annotated, Any, TypedDict
+from typing import Any, TypedDict
 
 from langgraph.graph import END, StateGraph
 from langgraph.types import Command
 
 import config
-from errors import MODEL_ERRORS
+from errors import API_ERRORS, PARSE_ERRORS
+from engine import review
 from graphs import llm
 from graphs.schemas import Figure, Reading, Verdict
+
+FORMAT_FEEDBACK = ("Your previous response did not match the required JSON structure. "
+                   "Return exactly one object with the fields described.")
 
 
 class InsightState(TypedDict, total=False):
@@ -33,71 +48,94 @@ class InsightState(TypedDict, total=False):
     sources: list[Any]
     attempt: int
     feedback: str | None
+    error: str | None
     reading: str | None
     figures_used: list[Figure]
     reasoning: str | None
     grounded: bool
-    run_id: Annotated[str | None, lambda a, b: b]
+    run_id: str | None
+
+
+def _retry_or_stop(state: InsightState, **update: Any) -> Command:
+    """A lookup on the attempt count, not a judgement call."""
+    spent = state.get("attempt", 0) + 1
+    goto = "read" if spent <= config.VERIFIER_MAX_RETRIES else END
+    return Command(update={"attempt": spent, **update}, goto=goto)
+
+
+def _stop(error: Exception) -> Command:
+    return Command(update={"error": f"{type(error).__name__}: {error}"[:200]}, goto=END)
 
 
 def _read(state: InsightState) -> Command:
-    """Write the reading. The grounder's last reason, if any, is the only feedback."""
+    """Write the reading. Feedback is the grounder's reason or a format note, nothing else."""
     user = json.dumps({"EXPERIENCE": state["experience"], "METRIC": state["metric"],
                        "FIGURES": state["figures"], **state.get("extra", {})},
                       indent=2, default=str)
     if state.get("feedback"):
-        user += ("\n\nYour previous reading was rejected by the grounder for this "
-                 f"reason. Fix it and rewrite:\n{state['feedback']}")
+        user += f"\n\nYour previous reading was rejected. Fix this and rewrite:\n{state['feedback']}"
 
-    runnable = llm.structured("reader", Reading, ref_id=state.get("run_id"))
     try:
-        out = runnable.invoke([("system", llm.prompt("reader-plan")), ("human", user)])
-    except MODEL_ERRORS as e:
-        return Command(update={"feedback": f"{type(e).__name__}: {e}"[:160],
-                               "attempt": state.get("attempt", 0) + 1},
-                       goto=_after_failure(state))
+        out: Reading = llm.invoke(
+            "reader", Reading,
+            [("system", llm.prompt("reader-plan")), ("human", user)],
+            ref_id=state.get("run_id"))
+    except API_ERRORS as e:
+        return _stop(e)
+    except PARSE_ERRORS:
+        return _retry_or_stop(state, feedback=FORMAT_FEEDBACK)
 
     return Command(update={"reading": out.reading, "figures_used": out.figures_used,
                            "reasoning": out.reasoning},
-                   goto="ground")
+                   goto="check")
+
+
+def _check(state: InsightState) -> Command:
+    """Every figure the reader says it used must be in the bundle. Free, so it runs first."""
+    claimed = " ".join(f"{f.value:g}" for f in state.get("figures_used", []))
+    invented = review.invented_numerals(claimed, state["sources"])
+    if not invented:
+        return Command(goto="ground")
+    return _retry_or_stop(state, feedback=(
+        f"figures_used lists values that are not in FIGURES: {', '.join(invented)}. "
+        "List only values that appear in FIGURES, exactly as given, and state no other "
+        "number in the reading."))
 
 
 def _ground(state: InsightState) -> Command:
-    """Check the reading against its own sources. The reader's reasoning does not cross."""
-    user = json.dumps({
-        "SOURCE_VALUES": state["sources"],
-        "FIGURES_CLAIMED": [{"name": f.name, "value": f.value}
-                            for f in state.get("figures_used", [])],
-        "NARRATIVE": state.get("reading"),
-    }, indent=2, default=str)
+    """Judge the narrative the operator will read, against the bundle alone.
 
-    runnable = llm.structured("grounder", Verdict, ref_id=state.get("run_id"))
+    Neither the reader's reasoning nor its own list of figures crosses: the grounder judges
+    the artifact, not the author's account of it.
+    """
+    user = json.dumps({"SOURCE_VALUES": state["sources"],
+                       "NARRATIVE": state.get("reading")}, indent=2, default=str)
+
     try:
-        out: Verdict = runnable.invoke(
-            [("system", llm.prompt("grounder")), ("human", user)])
-    except MODEL_ERRORS as e:
-        return Command(update={"feedback": f"{type(e).__name__}: {e}"[:160],
-                               "attempt": state.get("attempt", 0) + 1},
-                       goto=_after_failure(state))
+        out: Verdict = llm.invoke(
+            "grounder", Verdict,
+            [("system", llm.prompt("grounder")), ("human", user)],
+            ref_id=state.get("run_id"))
+    except API_ERRORS as e:
+        return _stop(e)
+    except PARSE_ERRORS as e:
+        # The reading may be fine; the verdict is what failed. Re-reading would spend a
+        # reader call to fix the grounder's output, so stop and record it instead.
+        return _stop(e)
 
     if out.passed:
         return Command(update={"grounded": True}, goto=END)
 
     reason = out.why or out.offending or "the grounder rejected it without a reason"
-    return Command(update={"feedback": reason, "attempt": state.get("attempt", 0) + 1,
-                           "reasoning": reason},
-                   goto=_after_failure(state))
-
-
-def _after_failure(state: InsightState) -> str:
-    """A lookup on the attempt count, not a judgement call."""
-    spent = state.get("attempt", 0) + 1
-    return "read" if spent <= config.VERIFIER_MAX_RETRIES else END
+    if out.offending and out.why:
+        reason = f'"{out.offending}": {out.why}'
+    return _retry_or_stop(state, feedback=reason, reasoning=reason)
 
 
 def build_graph():
     g = StateGraph(InsightState)
     g.add_node("read", _read)
+    g.add_node("check", _check)
     g.add_node("ground", _ground)
     g.set_entry_point("read")
     return g.compile()
@@ -105,28 +143,37 @@ def build_graph():
 
 GRAPH = build_graph()
 
+# Three nodes an attempt plus a margin. LangGraph's default is not a bound for this graph.
+RECURSION_LIMIT = 3 * (config.VERIFIER_MAX_RETRIES + 1) + 4
+
 
 def _run_one(state: InsightState) -> dict:
-    final = GRAPH.invoke(state, {"recursion_limit": 2 * (config.VERIFIER_MAX_RETRIES + 1) + 4})
+    final = GRAPH.invoke(state, {"recursion_limit": RECURSION_LIMIT})
     grounded = bool(final.get("grounded"))
     return {"experience_id": final["experience_id"], "experience": final["experience"],
             "metric": final["metric"],
             "reading": final.get("reading") if grounded else None,
             "figures_used": ({f.name: f.value for f in final.get("figures_used", [])}
                              if grounded else {}),
-            "reasoning": final.get("reasoning"),
+            "reasoning": final.get("error") or final.get("reasoning"),
             "grounded": grounded,
             "attempts": final.get("attempt", 0) + 1}
 
 
 def build(plan: dict, run_id: str | None = None) -> list[dict]:
-    """One insight per (experience, metric), fanned out. Ungrounded ones are dropped."""
+    """One insight per (experience, metric), fanned out. Ungrounded ones are dropped.
+
+    A thread pool rather than LangGraph's Send: each bundle is independent, never merges
+    state with another, and is invoked as its own small graph, so a fan-out node would add
+    a reducer and a parent graph without changing what runs.
+    """
     from engine.insights import jobs_for
 
     states: list[InsightState] = [
         {"experience_id": e["id"], "experience": e["title"], "metric": metric,
          "figures": figures, "extra": extra, "sources": sources,
-         "attempt": 0, "feedback": None, "grounded": False, "run_id": run_id}
+         "attempt": 0, "feedback": None, "error": None, "grounded": False,
+         "run_id": run_id}
         for e, metric, figures, extra, sources in jobs_for(plan)
     ]
     with ThreadPoolExecutor(max_workers=8) as pool:

@@ -39,9 +39,11 @@ API_ERRORS = (
     botocore.exceptions.ConnectTimeoutError,
 )
 
-# ValidationError is not redundant: structured-output coercion re-raises it unwrapped for a
-# malformed field, so it never becomes a parse error.
-MODEL_ERRORS = API_ERRORS + (ValidationError, ValueError)
+# A response that arrived but does not fit the schema. OutputParserException is a
+# ValueError; ValidationError is listed too because coercion can raise it unwrapped.
+PARSE_ERRORS = (ValidationError, ValueError)
+
+MODEL_ERRORS = API_ERRORS + PARSE_ERRORS
 
 
 def is_throttling(exc: Exception) -> bool:

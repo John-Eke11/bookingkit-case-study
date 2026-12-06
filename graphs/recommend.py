@@ -10,20 +10,26 @@ worth delegating -- and a model that can choose whether to be checked is not che
 
 The model reviews only what survives `check`, so the reviewer's context never contains a
 defect a comparison would have caught.
+
+Every status the graph ends on is one plan_runs.review_status accepts: passed, unresolved
+or skipped. A planner that cannot produce a first plan raises, because there is no plan to
+record and the run should fail with its real cause.
 """
 from __future__ import annotations
 
 import json
-from typing import Annotated, Any, TypedDict
+from typing import TypedDict
 
 from langgraph.graph import END, StateGraph
 from langgraph.types import Command
 
 import config
 from engine import review
-from errors import MODEL_ERRORS
+from errors import API_ERRORS, PARSE_ERRORS
 from graphs import llm
 from graphs.schemas import Plan, Review
+
+FINAL_STATUSES = frozenset({"passed", "unresolved", "skipped"})
 
 
 class PlanState(TypedDict, total=False):
@@ -35,26 +41,50 @@ class PlanState(TypedDict, total=False):
     feedback: list[dict] | None
     review_status: str
     problems: list[dict]
-    run_id: Annotated[str | None, lambda a, b: b]
+    run_id: str | None
+
+
+def _for_review(response: dict) -> dict:
+    """What the operator would see. The planner's scratchpad stays behind: a judge shown the
+    author's reasoning grades the argument it was handed rather than the output."""
+    return {k: v for k, v in response.items() if k != "reasoning"}
 
 
 def _plan(state: PlanState) -> Command:
     user = json.dumps(state["ctx"], indent=2, default=str)
     if state.get("feedback"):
-        user += ("\n\nYour previous response was rejected on review. Fix these specific "
-                 "problems and reissue the whole plan:\n"
+        # Self-refine needs both halves: the problems alone name candidate ids and text the
+        # planner can no longer see.
+        user += ("\n\nYour previous plan was rejected. Here it is:\n"
+                 + json.dumps(_for_review(state["response"]), indent=2, default=str)
+                 + "\n\nFix these specific problems and reissue the whole plan. Change only "
+                   "what a problem names; keep every other decision as it was:\n"
                  + json.dumps(state["feedback"], indent=2, default=str))
 
-    runnable = llm.structured("planner", Plan, ref_id=state.get("run_id"))
     try:
-        out: Plan = runnable.invoke([("system", llm.prompt("planner")), ("human", user)])
-    except MODEL_ERRORS as e:
-        return Command(update={"review_status": "failed",
-                               "problems": [{"kind": "planner_error",
-                                             "what": f"{type(e).__name__}: {e}"[:200]}]},
-                       goto=END)
+        out: Plan = llm.invoke("planner", Plan,
+                               [("system", llm.prompt("planner")), ("human", user)],
+                               ref_id=state.get("run_id"))
+    except (API_ERRORS + PARSE_ERRORS) as e:
+        if state.get("response") is None:
+            raise
+        # A rework round failed; the last plan and its known problems still stand.
+        return Command(update={
+            "review_status": "unresolved",
+            "problems": [*state.get("problems", []),
+                         {"kind": "planner_error",
+                          "what": f"rework failed: {type(e).__name__}: {e}"[:200]}]},
+            goto=END)
 
     return Command(update={"response": out.model_dump()}, goto="check")
+
+
+def _rework_or_stop(state: PlanState, problems: list[dict]) -> Command:
+    spent = state.get("round", 0) + 1
+    exhausted = spent > config.MAX_REVIEW_ROUNDS
+    return Command(update={"round": spent, "feedback": problems, "problems": problems,
+                           "review_status": "unresolved"},
+                   goto=END if exhausted else "plan")
 
 
 def _check(state: PlanState) -> Command:
@@ -62,43 +92,37 @@ def _check(state: PlanState) -> Command:
     det = review.check(state["candidates"], state["response"], state["insights"])
     if det["ok"]:
         return Command(goto="review")
-
-    spent = state.get("round", 0) + 1
-    exhausted = spent > config.MAX_REVIEW_ROUNDS
-    return Command(
-        update={"round": spent, "feedback": det["problems"],
-                "problems": det["problems"],
-                "review_status": "unresolved" if exhausted else "reworking"},
-        goto=END if exhausted else "plan")
+    return _rework_or_stop(state, det["problems"])
 
 
 def _review(state: PlanState) -> Command:
     ctx = state["ctx"]
     user = json.dumps({"CANDIDATES": ctx["CANDIDATES"], "INSIGHTS": ctx["INSIGHTS"],
                        "GOALS": ctx["GOALS"], "SEASON": ctx["SEASON"],
-                       "PLAN": state["response"]}, indent=2, default=str)
-
-    runnable = llm.structured("reviewer", Review, ref_id=state.get("run_id"))
+                       "PLAN": _for_review(state["response"])}, indent=2, default=str)
     try:
-        out: Review = runnable.invoke(
-            [("system", llm.prompt("reviewer")), ("human", user)])
-    except MODEL_ERRORS as e:
+        out: Review = llm.invoke("reviewer", Review,
+                                 [("system", llm.prompt("reviewer")), ("human", user)],
+                                 ref_id=state.get("run_id"))
+    except (API_ERRORS + PARSE_ERRORS) as e:
         # A reviewer that cannot answer is a skipped gate, named as one, not a pass.
         return Command(update={"review_status": "skipped",
                                "problems": [{"kind": "reviewer_error",
                                              "what": f"{type(e).__name__}: {e}"[:200]}]},
                        goto=END)
 
-    if out.passed:
+    if out.passed and not out.problems:
         return Command(update={"review_status": "passed", "problems": []}, goto=END)
-
+    # A pass that still lists problems is contradictory; the problems are treated as real.
     problems = [p.model_dump() for p in out.problems]
-    spent = state.get("round", 0) + 1
-    exhausted = spent > config.MAX_REVIEW_ROUNDS
-    return Command(
-        update={"round": spent, "feedback": problems, "problems": problems,
-                "review_status": "unresolved" if exhausted else "reworking"},
-        goto=END if exhausted else "plan")
+    if not problems:
+        # Nothing to fix, so a rework round would only repeat the plan.
+        return Command(update={"review_status": "unresolved",
+                               "problems": [{"kind": "reviewer_error",
+                                             "what": "failed the plan without naming a "
+                                                     "problem"}]},
+                       goto=END)
+    return _rework_or_stop(state, problems)
 
 
 def build_graph():
@@ -114,20 +138,22 @@ GRAPH = build_graph()
 
 
 def run(plan: dict, insights: list[dict], run_id: str | None = None) -> dict:
-    """Same contract as engine.planner.run, so persist.finish is unchanged."""
+    """Same contract as the planner it replaced, so persist.finish is unchanged."""
     from engine.planner import context_for
 
     state: PlanState = {
         "ctx": context_for(plan, insights),
         "candidates": plan["candidates"],
         "insights": insights,
-        "round": 0, "feedback": None, "review_status": "skipped", "problems": [],
-        "run_id": run_id,
+        "response": None, "round": 0, "feedback": None,
+        "review_status": "skipped", "problems": [], "run_id": run_id,
     }
-    # Three nodes a round, plus a margin; LangGraph's default of 25 is not a bound here.
+    # Three nodes a round plus a margin. LangGraph's default is not a bound for this graph.
     limit = 3 * (config.MAX_REVIEW_ROUNDS + 1) + 4
     final = GRAPH.invoke(state, {"recursion_limit": limit})
-    return {"response": final.get("response"),
-            "review_status": final.get("review_status", "skipped"),
-            "review_problems": final.get("problems", []),
-            "context": final["ctx"]}
+    status = final.get("review_status", "skipped")
+    if status not in FINAL_STATUSES:
+        raise RuntimeError(f"graph ended on review_status={status!r}, which "
+                           f"plan_runs.review_status does not accept")
+    return {"response": final["response"], "review_status": status,
+            "review_problems": final.get("problems", []), "context": final["ctx"]}

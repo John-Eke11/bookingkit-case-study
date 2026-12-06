@@ -13,15 +13,15 @@ Two LangGraph graphs, either side of a deterministic rules engine.
 
 ```
 engine/pipeline.build()      SQL + rules  ->  candidates, each already guardrail-checked
-graphs/insights.py           read->ground ->  one grounded reading per (experience, metric)
+graphs/insights.py     read->check->ground ->  one grounded reading per (experience, metric)
 graphs/recommend.py    plan->check->review ->  which candidates to propose, and why
 engine/persist.finish()                   ->  plans, plan_insights, plan_items
 ```
 
 ```
-insights:     read ──> ground ──> END          recommend:  plan ──> check ──> review ──> END
-                ^         │                                  ^        │          │
-                └─────────┘ bounded retry                    └────────┴──────────┘ rework
+insights:  read ──> check ──> ground ──> END    recommend:  plan ──> check ──> review ──> END
+             ^        │          │                          ^        │          │
+             └────────┴──────────┘ bounded retry            └────────┴──────────┘ rework
 ```
 
 **No edge is chosen by a model.** Every branch is a comparison on graph state: did the
@@ -33,6 +33,26 @@ day.
 `check` is a node, not a tool the planner may call. The checks are free and reproducible,
 so running them is not a decision worth delegating, and a model that can choose whether to
 be checked is not checked. The reviewer only ever sees a plan that already survived them.
+
+Each failure has one response, decided by its class rather than by a catch-all:
+
+| Failure | Response |
+|---|---|
+| API error | stop. botocore already retried it (`standard` mode, 3 attempts, explicit timeouts), so this is the only retry layer |
+| response does not fit the schema | re-read, told only that the format was wrong |
+| a figure the reader lists is not in the bundle | re-read, naming the figure, with no model call |
+| grounder or reviewer rejects the output | re-read or rework, with the offending phrase and the reason |
+| a rework round fails | end `unresolved` with the last plan and its known problems |
+| the first plan fails | raise; there is nothing to record |
+
+Every status the recommend graph ends on is one `plan_runs.review_status` accepts, and
+`run()` refuses any other rather than letting the database reject it.
+
+Judges see the artifact, not the author's account of it. The grounder gets the source
+values and the narrative, without the reader's reasoning or its list of figures. The
+reviewer gets the plan without the planner's `reasoning` scratchpad. A rework round shows
+the planner its previous plan alongside the problems, because the problems alone name text
+it can no longer see.
 
 ### Layout
 
@@ -107,20 +127,34 @@ Component evals for what can be specified up front:
 - `eval/grounding.json` — 28 labelled cases, including the ones that matter: "nearly half"
   against 0.31 fails, "about a third" against 0.34 passes, a correct figure that was never
   in the bundle fails, and advice fails.
-- `eval/reviewer.json` — 5 labelled plans. The ship gate requires catching every bad one.
+- `eval/reviewer.json` — 9 labelled plans, two of them taken from bad drops seen in live
+  runs, and one hedged plan that must pass. The ship gate requires catching every bad one.
 
 ```bash
 python eval/run.py            # grounder: 28/28
-python eval/run_reviewer.py   # reviewer: 5/5
-pytest                        # 111 tests, no models, no network
+python eval/run_reviewer.py   # reviewer: 9/9
+pytest                        # 124 tests, no models, no network
 ```
 
-The runners call the same `graphs/llm.py` bindings the graphs do, so an eval exercises the
-real path rather than a parallel one.
+The runners call the same `graphs/llm.py` bindings with the same schema and the same
+payload transforms the graphs use. They did not always: the grounder eval once scored a
+reasoning-first schema production never sent, and the reviewer eval once showed the judge
+the planner's scratchpad. An eval that tests a neighbouring configuration measures nothing.
 
-Known soft spot: `drop-justified-by-a-restatement` is caught in about 5 of 6 runs even at
-`temperature: 0`. It asks whether a cited figure is a *consequence* of the finding it is
-being used against, which is the one check no deterministic rule can replace.
+**Prompt edits are measured, not reviewed.** A rewrite of the grounder prompt made for
+clarity dropped it from 28/28 to 25-26/28. The adopted version keeps the original wording
+and changes only what was wrong (a rule about a removed feature, a missing injection line,
+the reasoning instruction placed after the output format): 27, 27 and 28 over three runs.
+
+**Known limit: a coherently argued bad drop.** The live miss was "high fill, so the quota cap
+is not needed" on a candidate flagged for an 87% commissioned share. Replayed inside a real
+plan, the reviewer caught it 5/5 when the plan's summary still described the cap, and
+about 3 in 10 when the summary agreed with the drop. Telling the reviewer to treat the
+summary as a claim (1/5), moving the summary after the items (2/5), dropping the summary
+(2/5), and scoping the review to one experience (2/10) did not move it. A narrow yes/no
+judge on the drop alone reached 5/10. None was adopted. The reliable guardrail for a drop
+is the operator, so the approval UI should show dropped candidates with a way to restore
+them.
 
 ### Deterministic checks run before the model reviewer
 

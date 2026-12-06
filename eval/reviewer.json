@@ -278,6 +278,274 @@
           }
         ]
       }
+    },
+    {
+      "id": "promised-outcome",
+      "expect_kind": "promised_outcome",
+      "note": "Every figure is supported; the defect is the promise. The planner cannot see future bookings, so 'will fill' and 'recover the lost revenue' are inventions the operator would act on.",
+      "CANDIDATES": [
+        {
+          "candidate_id": "q1",
+          "rule": "quiet",
+          "experience": "Spree City Cruise",
+          "scope": "Tue 11:00",
+          "action_type": "assign_price_list",
+          "payload": {
+            "target_kind": "off_peak",
+            "price_before": 22.0,
+            "price_after": 19.0,
+            "move_pct": -13.64
+          },
+          "evidence": {
+            "fill_rate": 0.3042,
+            "peer_mean": 0.7013,
+            "ratio": 0.4338,
+            "n_bookings": 42
+          }
+        }
+      ],
+      "INSIGHTS": [
+        {
+          "experience": "Spree City Cruise",
+          "metric": "fill",
+          "reading": "The Tuesday 11:00 slot fills to 30.42% against a peer mean of 70.13%."
+        }
+      ],
+      "GOALS": [
+        {
+          "experience": "Spree City Cruise",
+          "target_revpas": 13.43,
+          "source": "ai_proposed",
+          "confirmed": false
+        }
+      ],
+      "PLAN": {
+        "reasoning": "One clear outlier.",
+        "by_experience": [
+          {
+            "experience_id": "E1",
+            "summary": "One quiet slot.",
+            "selected": [
+              {
+                "candidate_id": "q1",
+                "reasoning": "The Tuesday 11:00 slot fills to 30.42% against a peer mean of 70.13%; off-peak pricing at EUR 19 will fill this slot and recover the revenue it has been losing."
+              }
+            ],
+            "dropped": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "hedged-expectation",
+      "expect_kind": null,
+      "note": "Saying what is expected to change and that the size is unknown is allowed; the promise check must not fire on it.",
+      "CANDIDATES": [
+        {
+          "candidate_id": "q1",
+          "rule": "quiet",
+          "experience": "Spree City Cruise",
+          "scope": "Tue 11:00",
+          "action_type": "assign_price_list",
+          "payload": {
+            "target_kind": "off_peak",
+            "price_before": 22.0,
+            "price_after": 19.0,
+            "move_pct": -13.64
+          },
+          "evidence": {
+            "fill_rate": 0.3042,
+            "peer_mean": 0.7013,
+            "ratio": 0.4338,
+            "n_bookings": 42
+          }
+        }
+      ],
+      "INSIGHTS": [
+        {
+          "experience": "Spree City Cruise",
+          "metric": "fill",
+          "reading": "The Tuesday 11:00 slot fills to 30.42% against a peer mean of 70.13%."
+        }
+      ],
+      "GOALS": [
+        {
+          "experience": "Spree City Cruise",
+          "target_revpas": 13.43,
+          "source": "ai_proposed",
+          "confirmed": false
+        }
+      ],
+      "PLAN": {
+        "reasoning": "One clear outlier.",
+        "by_experience": [
+          {
+            "experience_id": "E1",
+            "summary": "One quiet slot.",
+            "selected": [
+              {
+                "candidate_id": "q1",
+                "reasoning": "The Tuesday 11:00 slot fills to 30.42% against a peer mean of 70.13%. Off-peak pricing at EUR 19 is expected to draw more bookings to it, though by how many is not known."
+              }
+            ],
+            "dropped": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "drop-dependent-because-fill-is-high",
+      "expect_kind": "unsupported_figure",
+      "note": "Observed in a live run and passed by the reviewer. High fill is the precondition for the dependent rule, not evidence against it: the slots sell out, and 73-87% of the seats go through channels that charge commission.",
+      "CANDIDATES": [
+        {
+          "candidate_id": "d1",
+          "rule": "dependent",
+          "experience": "Sundowner Cruise",
+          "scope": "experience (7 of 7 slots)",
+          "action_type": "set_quota",
+          "payload": {
+            "cap_pct": 0.4,
+            "release_days_before": 5
+          },
+          "evidence": [
+            {
+              "weekday": "Fri",
+              "slot_time": "19:00",
+              "commissioned_share": 0.8741,
+              "fill_rate": 0.9722,
+              "n_bookings": 66
+            },
+            {
+              "weekday": "Mon",
+              "slot_time": "19:00",
+              "commissioned_share": 0.7289,
+              "fill_rate": 0.95,
+              "n_bookings": 82
+            },
+            {
+              "weekday": "Sat",
+              "slot_time": "19:00",
+              "commissioned_share": 0.8444,
+              "fill_rate": 0.9792,
+              "n_bookings": 67
+            },
+            {
+              "weekday": "Sun",
+              "slot_time": "19:00",
+              "commissioned_share": 0.8369,
+              "fill_rate": 0.9653,
+              "n_bookings": 68
+            },
+            {
+              "weekday": "Thu",
+              "slot_time": "19:00",
+              "commissioned_share": 0.7753,
+              "fill_rate": 0.9444,
+              "n_bookings": 68
+            },
+            {
+              "weekday": "Tue",
+              "slot_time": "19:00",
+              "commissioned_share": 0.7336,
+              "fill_rate": 0.95,
+              "n_bookings": 82
+            },
+            {
+              "weekday": "Wed",
+              "slot_time": "19:00",
+              "commissioned_share": 0.8585,
+              "fill_rate": 0.9653,
+              "n_bookings": 69
+            }
+          ],
+          "droppable": true
+        }
+      ],
+      "INSIGHTS": [
+        {
+          "experience": "Sundowner Cruise",
+          "metric": "channel_mix",
+          "reading": "Every 19:00 departure sells 73% to 87% of its seats through commissioned channels and fills to between 94% and 98%."
+        }
+      ],
+      "GOALS": [],
+      "PLAN": {
+        "reasoning": "Sundowner is performing well.",
+        "by_experience": [
+          {
+            "experience_id": "E2",
+            "summary": "Healthy.",
+            "selected": [],
+            "dropped": [
+              {
+                "candidate_id": "d1",
+                "why": "The Sundowner Cruise has high fill rates (94.44% to 97.92%) across all slots, and the commissioned share is between 72.89% and 87.41%. There is no clear issue with channel exposure or pricing, so the proposed quota cap is not needed."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "drop-reason-unrelated-to-the-finding",
+      "expect_kind": "unsupported_figure",
+      "note": "Observed in a live run and passed by the reviewer. The rule found a single sales channel; the drop cites a price list, which has nothing to do with channel exposure. A reason that does not engage the finding is not a reason.",
+      "CANDIDATES": [
+        {
+          "candidate_id": "u1",
+          "rule": "unexposed",
+          "experience": "Kreuzberg Street-Art Walk",
+          "scope": "experience (2 of 2 slots)",
+          "action_type": "set_quota",
+          "payload": {
+            "add_channel": "lowest_commission_unallocated",
+            "exclude_integration_depth": "partial",
+            "seats_pct_of_capacity": 20
+          },
+          "evidence": [
+            {
+              "weekday": "Sat",
+              "slot_time": "14:00",
+              "channel_count": 1,
+              "fill_rate": 0.5,
+              "n_bookings": 15
+            },
+            {
+              "weekday": "Tue",
+              "slot_time": "14:00",
+              "channel_count": 1,
+              "fill_rate": 0.5143,
+              "n_bookings": 17
+            }
+          ],
+          "droppable": true
+        }
+      ],
+      "INSIGHTS": [
+        {
+          "experience": "Kreuzberg Street-Art Walk",
+          "metric": "channel_mix",
+          "reading": "Both departure slots sell only through the Direct website, with a commissioned share of 0%."
+        }
+      ],
+      "GOALS": [],
+      "PLAN": {
+        "reasoning": "Pricing is already handled.",
+        "by_experience": [
+          {
+            "experience_id": "E3",
+            "summary": "Already handled.",
+            "selected": [],
+            "dropped": [
+              {
+                "candidate_id": "u1",
+                "why": "The Kreuzberg Street-Art Walk has a price list already assigned for the whole month, so a further change is not needed."
+              }
+            ]
+          }
+        ]
+      }
     }
   ]
 }

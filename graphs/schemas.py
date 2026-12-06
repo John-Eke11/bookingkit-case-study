@@ -16,11 +16,12 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-ProblemKind = Literal["unsupported_figure", "goal_as_commitment", "incoherent", "omission"]
+ProblemKind = Literal["unsupported_figure", "goal_as_commitment", "incoherent",
+                      "promised_outcome", "omission"]
 
 
 class Figure(BaseModel):
-    """One numeric claim, named as it appears in the bundle."""
+    """One numeric claim, named and valued exactly as it appears in the bundle."""
 
     name: str = Field(description="the field name this value came from")
     value: float

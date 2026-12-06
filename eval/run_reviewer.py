@@ -12,6 +12,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import config  # noqa: E402
 import db  # noqa: E402
 from graphs import llm  # noqa: E402
+from graphs.recommend import _for_review  # noqa: E402
 from graphs.schemas import Review  # noqa: E402
 
 CASES = pathlib.Path(__file__).parent / "reviewer.json"
@@ -25,16 +26,16 @@ def run(model: str | None = None) -> int:
     if model:
         config.MODEL_FOR_ROLE["reviewer"] = model
 
-    runnable = llm.structured("reviewer", Review, include_raw=True)
     results, tokens, latency = [], {"in": 0, "out": 0}, []
     for c in cases:
         payload = {"CANDIDATES": c["CANDIDATES"], "INSIGHTS": c["INSIGHTS"],
                    "GOALS": c["GOALS"],
-                   "SEASON": shared["SEASON"], "PLAN": c["PLAN"]}
+                   "SEASON": shared["SEASON"], "PLAN": _for_review(c["PLAN"])}
         t0 = time.monotonic()
         try:
-            out = runnable.invoke(
-                [("system", system), ("human", json.dumps(payload, indent=2))])
+            out = llm.invoke("reviewer", Review,
+                             [("system", system), ("human", json.dumps(payload, indent=2))],
+                             include_raw=True)
             latency.append(int((time.monotonic() - t0) * 1000))
             if out["parsing_error"] is not None or out["parsed"] is None:
                 raise ValueError(f"unparseable: {out['parsing_error']}")

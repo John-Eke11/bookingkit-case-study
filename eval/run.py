@@ -25,7 +25,7 @@ def schema(reasoning_first: bool):
 
 
 def run(model: str | None = None, only: str | None = None,
-        reasoning_first: bool = True) -> int:
+        reasoning_first: bool = False) -> int:
     cases = json.loads(CASES.read_text())["cases"]
     if only:
         cases = [c for c in cases if c["origin"] == only]
@@ -33,15 +33,15 @@ def run(model: str | None = None, only: str | None = None,
     if model:
         config.MODEL_FOR_ROLE["grounder"] = model
 
-    runnable = llm.structured("grounder", schema(reasoning_first),
-                              workflow="analyze", include_raw=True)
+    sch = schema(reasoning_first)
     results, by_kind, tokens, latency = [], defaultdict(Counter), Counter(), []
     for c in cases:
         user = (f"SOURCE_VALUES: {json.dumps(c['source_values'])}\n"
                 f"NARRATIVE: \"{c['narrative']}\"")
         t0 = time.monotonic()
         try:
-            out = runnable.invoke([("system", system), ("human", user)])
+            out = llm.invoke("grounder", sch, [("system", system), ("human", user)],
+                             workflow="analyze", include_raw=True)
             latency.append(int((time.monotonic() - t0) * 1000))
             if out["parsing_error"] is not None or out["parsed"] is None:
                 raise ValueError(f"unparseable: {out['parsing_error']}")
@@ -91,9 +91,11 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--model")
     p.add_argument("--only", choices=["spec", "probe", "perturbation"])
-    p.add_argument("--no-reasoning-first", action="store_true")
+    # Off by default: the eval scores the schema production ships. The flag reruns the
+    # field-order experiment that chose it.
+    p.add_argument("--reasoning-first", action="store_true")
     a = p.parse_args()
     try:
-        raise SystemExit(run(a.model, a.only, not a.no_reasoning_first))
+        raise SystemExit(run(a.model, a.only, a.reasoning_first))
     finally:
         db.close_pool()
