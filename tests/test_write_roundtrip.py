@@ -2,6 +2,8 @@
 
 Every test runs inside `rollback_db`, so the writes and their audit rows never persist.
 """
+import datetime as dt
+
 import pytest
 
 import db
@@ -11,6 +13,13 @@ from errors import GuardrailRejection
 pytestmark = pytest.mark.db
 
 REASON = "round-trip test"
+BEFORE_THE_SEASON = dt.datetime(2026, 12, 1, tzinfo=dt.timezone.utc)
+
+
+@pytest.fixture(autouse=True)
+def _clock(monkeypatch):
+    """Every 2027 date is in the future, whatever day the suite runs."""
+    monkeypatch.setattr(writes, "_now", lambda: BEFORE_THE_SEASON)
 
 
 def _apply(item: dict) -> dict:
@@ -192,3 +201,24 @@ def test_a_quota_payload_with_its_own_dates_keeps_them():
                         "allocations": [{"channel_id": "c1", "quota_seats": 4}]}}
     action = writes.command_for(item, REASON)
     assert (action.valid_from, action.valid_to) == ("2027-06-10", "2027-06-20")
+
+
+def test_a_revert_leaves_departures_already_past_as_they_are(rollback_db, monkeypatch):
+    item = _item("assign_price_list")
+    ids = item["payload"]["date_ids"]
+    before = _dates(ids)
+    out = _apply(item)
+    applied = _dates(ids)
+
+    starts = sorted(applied[d][1] for d in ids)
+    middle = dt.datetime.fromisoformat(starts[len(starts) // 2])
+    monkeypatch.setattr(writes, "_now", lambda: middle)
+    result = writes.revert_action(out["audit_log_id"], REASON)
+
+    now = _dates(ids)
+    past = [d for d in ids if dt.datetime.fromisoformat(applied[d][1]) <= middle]
+    future = [d for d in ids if d not in past]
+    assert past and future
+    assert all(now[d] == applied[d] for d in past)
+    assert all(now[d] == before[d] for d in future)
+    assert (result["dates_restored"], result["dates_left_as_is"]) == (len(future), len(past))

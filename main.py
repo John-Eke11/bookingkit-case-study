@@ -1,4 +1,5 @@
 """FastAPI app. Render runs `uvicorn main:app --host 0.0.0.0 --port $PORT`."""
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -68,7 +69,8 @@ def health() -> dict:
         reachable = True
     except Exception:  # noqa: BLE001 -- health must not raise
         reachable = False
-    return {"status": "ok", "database": "up" if reachable else "down"}
+    return {"status": "ok", "database": "up" if reachable else "down",
+            "commit": os.getenv("RENDER_GIT_COMMIT")}
 
 
 @app.get("/")

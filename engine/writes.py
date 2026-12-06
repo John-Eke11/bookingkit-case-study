@@ -13,6 +13,7 @@ reverses exactly the rows its own apply wrote and leaves every other change alon
 from __future__ import annotations
 
 import calendar
+import datetime as dt
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Any, ClassVar
@@ -337,14 +338,19 @@ def _month_bounds(target_month: Any) -> tuple[str, str]:
     return f"{year:04d}-{month:02d}-01", f"{year:04d}-{month:02d}-{last:02d}"
 
 
+def _now() -> dt.datetime:
+    """The reference time for 'future'. A function so tests can fix it."""
+    return dt.datetime.now(dt.timezone.utc)
+
+
 def _future_ids(write, date_ids: list[str]) -> list[str]:
     """Bookings already taken at a changed price stand; only future dates are restored."""
     if not date_ids:
         return []
     rows = write(
         """select id from spreeblick.dates
-            where id = any(%(d)s::uuid[]) and start_at > now()""",
-        {"d": list(date_ids)})
+            where id = any(%(d)s::uuid[]) and start_at > %(now)s""",
+        {"d": list(date_ids), "now": _now()})
     return [str(r["id"]) for r in rows]
 
 

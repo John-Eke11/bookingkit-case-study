@@ -134,7 +134,7 @@ Component evals for what can be specified up front:
 python eval/run.py            # grounder: 28/28
 python eval/run_reviewer.py   # reviewer: 9/9
 python -m eval.gate            # both, 5 repeats, against eval/thresholds.json
-pytest                        # 138 tests, no models, no network
+pytest                        # all tests; -m "not db" for those that need nothing
 ```
 
 The runners call the same `graphs/llm.py` bindings with the same schema and the same
@@ -188,6 +188,30 @@ Where it runs:
   Needs `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` repository secrets.
 - **Render** deploys `main` only after those checks pass (Auto-Deploy: *After CI checks
   pass*), so a change below threshold is never served.
+- **Smoke check** (`.github/workflows/smoke.yml`, `scripts/smoke.py`): after CI passes on
+  `main`, polls `/health` until the deployed commit matches, then reads the dashboard,
+  goals and history once. It polls with a timeout rather than sleeping, because the free
+  instance sleeps and a deploy takes minutes.
+
+### Test layers
+
+| Layer | Where | Needs |
+|---|---|---|
+| Unit: rules, guardrails, review checks, graph routing with the model stubbed | `test_engine`, `test_guardrails`, `test_review`, `test_graphs` | nothing |
+| HTTP contract: status codes and error codes the frontend parses | `test_api` | partly the database |
+| Database integration: fixture findings, perturbations, write round-trips | `test_fixture`, `test_perturbation`, `test_write_roundtrip` | the database, rolled back |
+| Model behaviour | `eval/gate.py` | Bedrock |
+| Deployed service | `scripts/smoke.py` | the live URL |
+
+Guardrails are tested at, just inside and just outside each limit. That found a real
+defect: the max-move check compared an unrounded float, so a move exactly at the limit
+(EUR 10.00 to 10.10 against 1%) computed as 1.0000000000000009% and was refused with a
+message showing two equal numbers. The move is now compared at the two decimals it is
+reported in.
+
+Revert restores only future dates, and "future" comes from `writes._now()` rather than the
+database clock, so the round-trip tests pin it before the 2027 season. Without that they
+would have started failing in June 2027, when every seeded date became past.
 
 ### Deterministic checks run before the model reviewer
 

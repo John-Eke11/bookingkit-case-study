@@ -77,8 +77,10 @@ def apply_guardrails(candidate: dict, target_month: int,
                            f"EUR {after:.2f} is below the EUR {floor:.2f} floor")
 
         # 2 — maximum move, scaled by the caution share
-        allowed = float(lim["max_move_pct"]) * caution_mod.move_share(lim["caution"])
-        move = (after / before - 1) * 100
+        # Compared at the precision it is reported in, so a move exactly at the limit is
+        # not pushed over it by floating-point error.
+        allowed = round(float(lim["max_move_pct"]) * caution_mod.move_share(lim["caution"]), 2)
+        move = round((after / before - 1) * 100, 2)
         if abs(move) > allowed:
             return _reject("max_move_pct",
                            f"{move:+.2f}% exceeds the {allowed:.2f}% allowed at "
@@ -86,7 +88,7 @@ def apply_guardrails(candidate: dict, target_month: int,
 
         return {"ok": True, "action": {**candidate,
                 "payload": {**candidate["payload"], "price_before": before,
-                            "price_after": after, "move_pct": round(move, 2)}}}
+                            "price_after": after, "move_pct": move}}}
 
     # 3 — sample size, re-asserted here for an edited payload. A rolled-up finding's
     # evidence is a list of per-slot dicts, so the weakest slot has to clear the bar.
