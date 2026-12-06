@@ -25,8 +25,8 @@ AWS_SECRET_ACCESS_KEY = os.getenv("AWS_SECRET_ACCESS_KEY")
 
 MODEL_READER = os.getenv("BEDROCK_MODEL_READER", "qwen.qwen3-32b-v1:0")
 MODEL_GROUNDER = os.getenv("BEDROCK_MODEL_GROUNDER", "zai.glm-5")
-MODEL_PLANNER = os.getenv("BEDROCK_MODEL_PLANNER", "zai.glm-5")
-MODEL_REVIEWER = os.getenv("BEDROCK_MODEL_REVIEWER", "us.moonshotai.kimi-k3")
+MODEL_PLANNER = os.getenv("BEDROCK_MODEL_PLANNER", "qwen.qwen3-32b-v1:0")
+MODEL_REVIEWER = os.getenv("BEDROCK_MODEL_REVIEWER", "zai.glm-5")
 
 MODEL_FOR_ROLE = {
     "reader": MODEL_READER,
@@ -35,8 +35,12 @@ MODEL_FOR_ROLE = {
     "reviewer": MODEL_REVIEWER,
 }
 
-# Kimi K3 rejects the temperature field.
-ROLES_WITHOUT_TEMPERATURE = {"reviewer"}
+# Kimi K3 rejects the temperature field; every other model accepts it.
+NO_TEMPERATURE_MODELS = ("moonshotai.kimi",)
+ROLES_WITHOUT_TEMPERATURE = {
+    role for role, mid in MODEL_FOR_ROLE.items()
+    if any(m in mid for m in NO_TEMPERATURE_MODELS)
+}
 
 # 2026 is the only year with bookings; 2027 the only one that can be planned.
 YEARS = (2026, 2027)
