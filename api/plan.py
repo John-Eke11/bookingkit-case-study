@@ -95,7 +95,7 @@ def plan(plan_id: str = Query(...)) -> dict:
         {"id": plan_id},
     )
     run = db.query_one(
-        """select id as run_id, review_status, review_problems, dropped
+        """select id as run_id, review_status, review_problems, dropped, quality
              from spreeblick.plan_runs where plan_id = %(id)s::uuid""",
         {"id": plan_id},
     ) or {}
@@ -114,4 +114,5 @@ def plan(plan_id: str = Query(...)) -> dict:
             "review": {"status": run.get("review_status"),
                        "problems": run.get("review_problems") or []},
             "dropped": run.get("dropped") or [],
+            "quality": run.get("quality") or {},
             "by_experience": sorted(by_exp.values(), key=lambda x: x["title"])}

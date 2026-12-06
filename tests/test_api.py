@@ -131,3 +131,16 @@ def test_ops_metrics_report_runs_calls_errors_and_the_cap():
 def test_ops_metrics_bound_the_window():
     assert client.get("/api/ops/metrics", params={"days": 0}).status_code == 422
     assert client.get("/api/ops/metrics", params={"days": 91}).status_code == 422
+
+
+@pytest.mark.db
+def test_a_plan_carries_its_run_quality():
+    import db
+
+    row = db.query_one(
+        "select plan_id from spreeblick.plan_runs where plan_id is not null limit 1")
+    if row is None:
+        pytest.skip("no finished run")
+    resp = client.get("/api/plan", params={"plan_id": str(row["plan_id"])})
+    assert resp.status_code == 200
+    assert isinstance(resp.json()["quality"], dict)
