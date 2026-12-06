@@ -67,12 +67,6 @@ def _context(plan: dict, insights: list[dict]) -> dict:
             where g.month = %(mo)s::date""",
         {"mo": db.month_start(target["year"], target["month"])},
     )
-    notes = db.query(
-        """select coalesce(e.title, 'ACCOUNT') as scope, n.period_start, n.body
-             from spreeblick.notes n
-             left join spreeblick.experiences e on e.id = n.experience_id
-            order by n.period_start""",
-    )
     bands = {e["title"]: (season.baseline_for(e["id"], target["month"]) or {}).get("band")
              for e in plan["experiences"]}
 
@@ -90,8 +84,6 @@ def _context(plan: dict, insights: list[dict]) -> dict:
                    "source": g["source"],
                    "confirmed": g["confirmed_at"] is not None} for g in goals],
         "SEASON": bands,
-        "NOTES": [{"scope": n["scope"], "period": str(n["period_start"]),
-                   "body": n["body"]} for n in notes],
         "PLANNED_CONFIG": {e["title"]: season.current_kind(
             e["id"], target["year"], target["month"]) for e in plan["experiences"]},
         "GUARDRAIL_REJECTIONS": plan["guardrail_rejections"],
@@ -111,11 +103,13 @@ def _call_planner(ctx: dict, feedback: list[dict] | None, run_id: str | None) ->
 def _call_reviewer(ctx: dict, response: dict, run_id: str | None) -> dict:
     system = (PROMPTS / "reviewer.md").read_text()
     user = json.dumps({"CANDIDATES": ctx["CANDIDATES"], "INSIGHTS": ctx["INSIGHTS"],
-                       "GOALS": ctx["GOALS"], "NOTES": ctx["NOTES"],
+                       "GOALS": ctx["GOALS"],
                        "SEASON": ctx["SEASON"], "PLAN": response},
                       indent=2, default=str)
+    # Kimi spends most of its allowance on reasoning before the text block, and a real
+    # plan context is ~6x the size of an eval case. 8000 was not enough.
     return bedrock.converse("reviewer", system, user, REVIEWER_SCHEMA,
-                            max_tokens=4000, workflow="plan", ref_id=run_id)
+                            max_tokens=16000, workflow="plan", ref_id=run_id)
 
 
 def run(plan: dict, insights: list[dict], run_id: str | None = None) -> dict:
