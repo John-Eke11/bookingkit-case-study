@@ -3,8 +3,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Query
 
-import config
-import db
+from core import config, db
 
 router = APIRouter(prefix="/api/ops", tags=["ops"])
 

@@ -6,10 +6,9 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-import config
-import db
 from api import apply, dashboard, experiences, goals, history, ops, plan
-from errors import GuardrailRejection, OutOfRange, RateLimited, StalePlan
+from core import config, db
+from core.errors import GuardrailRejection, OutOfRange, RateLimited, StalePlan
 
 
 @asynccontextmanager

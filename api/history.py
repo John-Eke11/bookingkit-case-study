@@ -1,7 +1,7 @@
 """Booking-level rows, joined and filterable. lead_time_days is computed, not stored."""
 from fastapi import APIRouter, HTTPException, Query
 
-import db
+from core import db
 
 router = APIRouter(prefix="/api", tags=["history"])
 

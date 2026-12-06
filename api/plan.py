@@ -4,10 +4,10 @@ from __future__ import annotations
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
 from pydantic import BaseModel
 
-import config
-import db
-from engine import persist, pipeline
-from graphs import insights, recommend
+from agents import insights_workflow, recommend_workflow
+from core import config, db
+from rules import candidates
+from storage import plan_runs
 
 router = APIRouter(prefix="/api", tags=["plan"])
 
@@ -20,13 +20,13 @@ class GeneratePlan(BaseModel):
 def _generate(run_id: str, year: int, month: int) -> None:
     """Runs after the response is sent. A dead worker is caught by the stale sweep."""
     try:
-        plan = pipeline.build(year, month)
-        budget = insights.RetryBudget(config.MAX_RETRIES_PER_PLAN)
-        ins = insights.build(plan, run_id=run_id, budget=budget)
-        result = recommend.run(plan, ins, run_id=run_id)
-        persist.finish(run_id, plan, ins, result, insights.quality(ins, budget))
+        plan = candidates.build(year, month)
+        budget = insights_workflow.RetryBudget(config.MAX_RETRIES_PER_PLAN)
+        ins = insights_workflow.build(plan, run_id=run_id, budget=budget)
+        result = recommend_workflow.run(plan, ins, run_id=run_id)
+        plan_runs.finish(run_id, plan, ins, result, insights_workflow.quality(ins, budget))
     except Exception as e:  # noqa: BLE001
-        persist.fail(run_id, f"{type(e).__name__}: {e}")
+        plan_runs.fail(run_id, f"{type(e).__name__}: {e}")
 
 
 @router.post("/generate-plan")
@@ -41,7 +41,7 @@ def generate_plan(body: GeneratePlan, background: BackgroundTasks) -> dict:
                       f"only 2027 can be planned",
         }) from None
 
-    run = persist.start(year, month)
+    run = plan_runs.start(year, month)
     if not run["already_running"]:
         background.add_task(_generate, str(run["id"]), year, month)
 
@@ -52,7 +52,7 @@ def generate_plan(body: GeneratePlan, background: BackgroundTasks) -> dict:
 
 @router.get("/plan-run")
 def plan_run(run_id: str = Query(...)) -> dict:
-    persist.sweep_stale()
+    plan_runs.sweep_stale()
     row = db.query_one(
         """select id, status, target_month, baseline_month, plan_id, review_status,
                   review_problems, dropped, error, quality, versions, started_at,

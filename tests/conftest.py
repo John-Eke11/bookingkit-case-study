@@ -1,6 +1,6 @@
 import pytest
 
-import db as _db
+from core import db as _db
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -12,8 +12,8 @@ def _close_pool():
 @pytest.fixture(scope="session")
 def pipeline():
     """The June 2026 -> June 2027 engine run, computed once."""
-    import metrics
-    from engine import gate, precedence, rollup, rules, season
+    from metrics import sales
+    from rules import comparable_slots, performance, precedence, rollup, season
 
     YB, YP, M = 2026, 2027, 6
     exps = _db.query("select id, title, caution from spreeblick.experiences order by title")
@@ -24,7 +24,7 @@ def pipeline():
             where experience_id=%(e)s::uuid and extract(year from local_date)=%(y)s
               and extract(month from local_date)=%(m)s"""
     for e in exps:
-        g = gate.changed_since_baseline(
+        g = comparable_slots.changed_since_baseline(
             _db.query(q, {"e": e["id"], "y": YB, "m": M}),
             _db.query(q, {"e": e["id"], "y": YP, "m": M}),
         )
@@ -33,9 +33,9 @@ def pipeline():
         gates[e["title"]] = g
 
     channels_by = {m["experience_id"]: m["channel_count"]
-                   for m in metrics.experience_metrics(YB, M)}
-    slots = metrics.slot_metrics(YB, M)
-    candidates = rules.evaluate(slots, comparable, caution_by, channels_by)
+                   for m in sales.experience_metrics(YB, M)}
+    slots = sales.slot_metrics(YB, M)
+    candidates = performance.evaluate(slots, comparable, caution_by, channels_by)
     kept, superseded = precedence.select(candidates)
 
     season_cands = []
@@ -70,7 +70,7 @@ def rollback_db(monkeypatch):
     import psycopg
     from psycopg.rows import dict_row
 
-    import config
+    from core import config
 
     conn = psycopg.connect(config.DATABASE_URL, row_factory=dict_row)
 

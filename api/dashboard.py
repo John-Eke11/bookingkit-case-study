@@ -1,8 +1,8 @@
 """Per-experience metrics for one month, with the goal and progress against it."""
 from fastapi import APIRouter, Query
 
-import db
-import metrics
+from core import db
+from metrics import sales
 
 router = APIRouter(prefix="/api", tags=["dashboard"])
 
@@ -11,7 +11,7 @@ router = APIRouter(prefix="/api", tags=["dashboard"])
 def dashboard(year: int = Query(...), month: int = Query(...)) -> dict:
     y, m = db.assert_in_range(year, month)
 
-    experiences = metrics.experience_metrics(y, m)
+    experiences = sales.experience_metrics(y, m)
     goals = {
         g["experience_id"]: g
         for g in db.query(

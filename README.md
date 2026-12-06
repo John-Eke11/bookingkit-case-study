@@ -7,15 +7,75 @@ prose, and applies approved changes behind an audit log.
 
 The point of interest is the division of labour: **nothing a model says changes a number.**
 
-## How a plan is produced
-
-Two LangGraph graphs, either side of a deterministic rules engine.
+## Project structure
 
 ```
-engine/pipeline.build()      SQL + rules  ->  candidates, each already guardrail-checked
-graphs/insights.py     read->check->ground ->  one grounded reading per (experience, metric)
-graphs/recommend.py    plan->check->review ->  which candidates to propose, and why
-engine/persist.finish()                   ->  plans, plan_insights, plan_items
+main.py                     FastAPI app: routers, error handlers, /health
+
+core/                       shared plumbing
+  config.py                 settings from the environment, validated at import
+  db.py                     Postgres pool, transactions, advisory locks
+  errors.py                 error types the API maps to status codes
+
+api/                        HTTP routes, one file per screen
+  dashboard.py  goals.py  history.py  experiences.py
+  plan.py                   generate-plan and the run poll
+  apply.py                  decisions, apply and revert
+  ops.py                    operating metrics
+
+metrics/                    SQL figures, no models
+  sales.py                  fill, revenue and RevPAS per slot and per experience
+  analysis.py               the grouped analysis bundle (not mounted)
+
+rules/                      deterministic candidates, no models
+  comparable_slots.py       layer 0: which slots can be compared year on year
+  season.py                 layer 1: the season band's default price list
+  performance.py            layer 2: the four performance rules
+  precedence.py             layer 3: one action per slot
+  caution.py  rollup.py     risk appetite, and promoting findings to the experience
+  candidates.py             runs the layers and returns the checked candidate set
+
+agents/                     the LangGraph workflows and what they need
+  insights_workflow.py      reader -> check -> grounder, bounded retry
+  recommend_workflow.py     planner -> check -> reviewer, bounded rework
+  models.py                 the model for each role, prompt versions
+  schemas.py                Pydantic boundaries for every model call
+  telemetry.py              token, latency and error recording
+  insight_bundles.py        the 16 metric bundles a plan reads
+  planner_context.py        everything the planner may cite
+
+prompts/                    one markdown file per role
+
+guardrails/                 checks between a model and a write
+  hard_limits.py            floor price, max move, sample size, season, exclusions, bookings
+  output_checks.py          deterministic checks on the planner's response
+
+actions/                    the writes, run only after approval
+  base.py                   the Action contract, audit log, ownership check
+  price_list.py  quota.py  move_time.py
+  registry.py  revert.py    dispatch by action type, and undo
+
+storage/
+  plan_runs.py              run lifecycle, daily cap, saving a finished plan
+
+evals/                      model evals and the CI gate
+  gate.py  grounder_eval.py  reviewer_eval.py  thresholds.json
+  datasets/                 labelled cases
+
+tests/                      same folders as the code: rules/ agents/ guardrails/ actions/ storage/ api/
+migrations/                 SQL applied with psql
+scripts/smoke.py            post-deploy check
+```
+
+## How a plan is produced
+
+Two LangGraph workflows, either side of a deterministic rules engine.
+
+```
+rules/candidates.build()               SQL + rules  ->  candidates, each already guardrail-checked
+agents/insights_workflow.py      read->check->ground ->  one grounded reading per (experience, metric)
+agents/recommend_workflow.py     plan->check->review ->  which candidates to propose, and why
+storage/plan_runs.finish()                          ->  plans, plan_insights, plan_items
 ```
 
 ```
@@ -54,16 +114,7 @@ reviewer gets the plan without the planner's `reasoning` scratchpad. A rework ro
 the planner its previous plan alongside the problems, because the problems alone name text
 it can no longer see.
 
-### Layout
-
-| Path | Holds |
-|---|---|
-| `engine/` | everything deterministic: rules, guardrails, precedence, the checks, persistence |
-| `graphs/` | the two graphs, the Pydantic boundaries, the role-to-model bindings, telemetry |
-| `prompts/` | one markdown file per role |
-| `eval/` | labelled cases and their runners, which call the same graph bindings |
-
-Telemetry is a callback (`graphs/telemetry.py`), so no node imports the recorder and no
+Telemetry is a callback (`agents/telemetry.py`), so no node imports the recorder and no
 business logic knows it is being measured. It never raises: cost telemetry must not fail
 the thing it measures.
 
@@ -124,20 +175,20 @@ Three findings worth recording, because they are the kind that benchmarks do not
 
 Component evals for what can be specified up front:
 
-- `eval/grounding.json` — 28 labelled cases, including the ones that matter: "nearly half"
+- `evals/datasets/grounding.json` — 28 labelled cases, including the ones that matter: "nearly half"
   against 0.31 fails, "about a third" against 0.34 passes, a correct figure that was never
   in the bundle fails, and advice fails.
-- `eval/reviewer.json` — 9 labelled plans, two of them taken from bad drops seen in live
+- `evals/datasets/reviewer.json` — 9 labelled plans, two of them taken from bad drops seen in live
   runs, and one hedged plan that must pass. The ship gate requires catching every bad one.
 
 ```bash
-python eval/run.py            # grounder: 28/28
-python eval/run_reviewer.py   # reviewer: 9/9
-python -m eval.gate            # both, 5 repeats, against eval/thresholds.json
+python -m evals.grounder_eval   # grounder: 28/28
+python -m evals.reviewer_eval   # reviewer: 9/9
+python -m evals.gate            # both, 5 repeats, against evals/thresholds.json
 pytest                        # all tests; -m "not db" for those that need nothing
 ```
 
-The runners call the same `graphs/llm.py` bindings with the same schema and the same
+The runners call the same `agents/models.py` bindings with the same schema and the same
 payload transforms the graphs use. They did not always: the grounder eval once scored a
 reasoning-first schema production never sent, and the reviewer eval once showed the judge
 the planner's scratchpad. An eval that tests a neighbouring configuration measures nothing.
@@ -159,8 +210,8 @@ them.
 
 ### The eval gate
 
-`python -m eval.gate` runs both evals five times, decides each case by majority, and
-compares the voted results with `eval/thresholds.json`. A model at temperature 0 still
+`python -m evals.gate` runs both evals five times, decides each case by majority, and
+compares the voted results with `evals/thresholds.json`. A model at temperature 0 still
 varies between calls; on the 2026-12-06 baseline the reviewer scored anywhere from 7 to 9 of
 9 on identical input, so a single run can neither pass nor fail a change honestly.
 
@@ -182,8 +233,8 @@ it waved through.
 Where it runs:
 
 - **pre-push hook** (`.githooks/pre-push`, enable with `git config core.hooksPath .githooks`):
-  unit tests on every push, and the gate when prompts, graphs, evals, the engine or config
-  changed. A failing gate blocks the push.
+  unit tests on every push, and the gate when prompts, agents, evals, rules, guardrails,
+  metrics or core changed. A failing gate blocks the push.
 - **GitHub Actions** (`.github/workflows/ci.yml`): unit tests, then the gate, on every push.
   Needs `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` repository secrets.
 - **Render** deploys `main` only after those checks pass (Auto-Deploy: *After CI checks
@@ -197,10 +248,10 @@ Where it runs:
 
 | Layer | Where | Needs |
 |---|---|---|
-| Unit: rules, guardrails, review checks, graph routing with the model stubbed | `test_engine`, `test_guardrails`, `test_review`, `test_graphs` | nothing |
-| HTTP contract: status codes and error codes the frontend parses | `test_api` | partly the database |
-| Database integration: fixture findings, perturbations, write round-trips | `test_fixture`, `test_perturbation`, `test_write_roundtrip` | the database, rolled back |
-| Model behaviour | `eval/gate.py` | Bedrock |
+| Unit: rules, guardrails, review checks, graph routing with the model stubbed | `tests/rules/test_rule_layers`, `tests/guardrails/`, `tests/agents/` | nothing |
+| HTTP contract: status codes and error codes the frontend parses | `tests/api/` | partly the database |
+| Database integration: fixture findings, perturbations, write round-trips | `tests/rules/test_seeded_fixture`, `tests/rules/test_perturbation`, `tests/actions/`, `tests/storage/` | the database, rolled back |
+| Model behaviour | `evals/gate.py` | Bedrock |
 | Deployed service | `scripts/smoke.py` | the live URL |
 
 Guardrails are tested at, just inside and just outside each limit. That found a real
@@ -209,7 +260,7 @@ defect: the max-move check compared an unrounded float, so a move exactly at the
 message showing two equal numbers. The move is now compared at the two decimals it is
 reported in.
 
-Revert restores only future dates, and "future" comes from `writes._now()` rather than the
+Revert restores only future dates, and "future" comes from `actions/base._now()` rather than the
 database clock, so the round-trip tests pin it before the 2027 season. Without that they
 would have started failing in June 2027, when every seeded date became past.
 
@@ -248,7 +299,7 @@ simultaneously the control record and the training set.
 Revert restores future dates only. Bookings already taken at a changed price stand, and the
 response reports what was left alone rather than pretending otherwise.
 
-Each action type is one command class in `engine/writes.py` holding both halves of the
+Each action type is one command class in its own file under `actions/`, holding both halves of the
 change: `from_item` resolves the payload, `apply` writes it with its audit row, and `undo`
 reverses it. `undo` works only from what `apply` recorded in that audit row: a quota change
 logs the ids of the rows it inserted and its revert deletes exactly those, and a time move
@@ -256,7 +307,7 @@ logs which departure it moved. Apply and revert both dispatch through one regist
 `ACTIONS`, so a new action type is one class rather than three edits in three places.
 
 This layout came from three bugs the earlier split had hidden, each now covered by a test
-in `tests/test_write_roundtrip.py`: reverting a quota change on dates that already had one
+in `tests/actions/test_apply_revert.py`: reverting a quota change on dates that already had one
 violated a NOT NULL constraint; reverting one quota change deleted another change's rows on
 the same dates; and reverting a time move rewrote every departure on the item, not the one
 that moved. The round-trip tests apply and revert against the live schema inside a
@@ -311,7 +362,7 @@ rationalising it. But on an individual item the `candidate_id` comes **first**: 
 reasoning ahead of it, Qwen wrote prose and then attached an id to it, and in three runs it
 cited another candidate's prices once and placed the same candidate in both `selected` and
 `dropped` once. At item level the id is the subject the prose is about, so it has to be
-committed before the prose. Both orderings are asserted in `tests/test_graphs.py`, because
+committed before the prose. Both orderings are asserted in `tests/agents/test_workflows.py`, because
 field order is a design decision and not cosmetics.
 
 ## What is not here

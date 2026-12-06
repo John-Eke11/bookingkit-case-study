@@ -1,0 +1,116 @@
+"""Assemble the candidate set for a planned month. Deterministic: no model calls."""
+from __future__ import annotations
+
+import hashlib
+
+from core import db
+from guardrails import hard_limits
+from metrics import sales
+from rules import comparable_slots, performance, precedence, rollup, season
+
+SLOT_QUERY = """
+    select distinct weekday, slot_time from spreeblick.history
+     where experience_id = %(e)s::uuid
+       and extract(year  from local_date) = %(y)s
+       and extract(month from local_date) = %(m)s
+"""
+
+
+def _candidate_id(*parts: str) -> str:
+    return hashlib.sha256("|".join(parts).encode()).hexdigest()[:12]
+
+
+def _experiences() -> list[dict]:
+    return db.query(
+        """select id, title, caution from spreeblick.experiences
+            where vendor_id = %(vendor)s::uuid order by title""",
+        db.VENDOR,
+    )
+
+
+def _overrides() -> dict[str, dict]:
+    return {r["experience_id"]: r["rule_overrides"] for r in db.query(
+        "select experience_id, rule_overrides from spreeblick.experience_settings")}
+
+
+def build(target_year: int, target_month: int) -> dict:
+    """Everything the planner needs, with nothing decided by a model."""
+    db.assert_in_range(target_year, target_month)
+    base_year, month = db.baseline_for(target_year, target_month)
+
+    exps = _experiences()
+    caution_by = {e["id"]: e["caution"] for e in exps}
+    overrides = _overrides()
+
+    gates, comparable, slot_counts = {}, set(), {}
+    for e in exps:
+        g = comparable_slots.changed_since_baseline(
+            db.query(SLOT_QUERY, {"e": e["id"], "y": base_year, "m": month}),
+            db.query(SLOT_QUERY, {"e": e["id"], "y": target_year, "m": month}),
+        )
+        gates[e["id"]] = g
+        comparable |= set(g["matched"])
+        slot_counts[e["id"]] = len(g["matched"])
+
+    exp_metrics = sales.experience_metrics(base_year, month)
+    channels_by = {m["experience_id"]: m["channel_count"] for m in exp_metrics}
+    slots = sales.slot_metrics(base_year, month)
+
+    # Layer 2 -> Layer 3 -> rollup
+    fired = performance.evaluate(slots, comparable, caution_by, channels_by, overrides)
+    kept, superseded = precedence.select(fired)
+    rolled = rollup.promote(kept, slot_counts)
+
+    # Layer 1, month-wide per experience, overridden per slot by a performance action
+    covered = {(k["experience_id"], k["weekday"], k["slot_time"]) for k in kept}
+    season_cands = []
+    for e in exps:
+        baseline = season.baseline_for(e["id"], month)
+        current = season.current_kind(e["id"], target_year, month)
+        if not baseline or not current or baseline["target_kind"] == current:
+            continue
+        uncovered = [s for s in db.query(SLOT_QUERY, {"e": e["id"], "y": target_year, "m": month})
+                     if (e["id"], s["weekday"], s["slot_time"]) not in covered]
+        if not uncovered:
+            continue
+        season_cands.append({
+            "rule_code": "season_baseline", "level": "experience",
+            "experience_id": e["id"], "experience": e["title"],
+            "weekday": "*", "slot_time": "*", "caution": e["caution"],
+            "action_type": "assign_price_list",
+            "payload": {"target_kind": baseline["target_kind"]},
+            "evidence": {"band": baseline["band"], "from_kind": current,
+                         "slots_covered": len(uncovered)},
+            "slots": uncovered,
+        })
+
+    # Guardrails. The planner never sees a rejected candidate.
+    candidates, rejections = [], []
+    for c in season_cands + rolled:
+        verdict = hard_limits.apply_guardrails(c, month)
+        if verdict["ok"]:
+            action = verdict["action"]
+            action["candidate_id"] = _candidate_id(
+                action["rule_code"], action["experience_id"],
+                action.get("weekday", "*"), action.get("slot_time", "*"))
+            candidates.append(action)
+        else:
+            rejections.append({
+                "rule_code": c["rule_code"], "experience": c["experience"],
+                "rejected_by": verdict["rejected_by"],
+                "explanation": verdict["explanation"],
+            })
+
+    return {
+        "target": {"year": target_year, "month": target_month},
+        "baseline": {"year": base_year, "month": month},
+        "experiences": exps,
+        "gates": gates,
+        "slots": slots,
+        "experience_metrics": exp_metrics,
+        "findings": rolled,
+        "superseded": superseded,
+        "candidates": candidates,
+        "guardrail_rejections": rejections,
+        "slot_counts": slot_counts,
+    }

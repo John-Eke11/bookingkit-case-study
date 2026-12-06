@@ -2,8 +2,8 @@
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-import db
-from engine import gate
+from core import db
+from rules import comparable_slots
 
 router = APIRouter(prefix="/api", tags=["experiences"])
 
@@ -71,7 +71,7 @@ def calendar(experience_id: str = Query(...), month: int = Query(...)) -> dict:
         raise HTTPException(404, {"error": "experience_not_found"})
 
     baseline, planned = _slots(2026, month, experience_id), _slots(2027, month, experience_id)
-    diff = gate.changed_since_baseline(baseline, planned)
+    diff = comparable_slots.changed_since_baseline(baseline, planned)
     prices, channels = _prices(experience_id), _channels(experience_id)
 
     def shape(rows, with_actuals: bool) -> list[dict]:

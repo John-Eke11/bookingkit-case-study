@@ -52,10 +52,10 @@ jobs:
             echo "::error::AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY repository secrets are not set"
             exit 1
           fi
-      - name: Eval gate (thresholds in eval/thresholds.json)
+      - name: Eval gate (thresholds in evals/thresholds.json)
         run: |
           set -o pipefail
-          python -m eval.gate 2>&1 | tee gate.txt
+          python -m evals.gate 2>&1 | tee gate.txt
       - name: Summary
         if: always()
         run: |

@@ -5,11 +5,17 @@ import psycopg
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-import db
-from engine import writes
-from errors import GuardrailRejection, StalePlan
+import actions
+from core import db
+from core.errors import GuardrailRejection, StalePlan
 
 router = APIRouter(prefix="/api", tags=["apply"])
+
+REASON_CODES = {"price_too_low", "price_too_high", "wrong_slot", "channel_not_wanted",
+                "already_handled", "disagree_with_reading", "other"}
+
+# §6.1 takes the verb; plan_items.decision stores the past tense.
+DECISION_STORED = {"approve": "approved", "edit": "edited", "reject": "rejected"}
 
 
 class Decision(BaseModel):
@@ -36,17 +42,17 @@ class Revert(BaseModel):
 
 
 def _validate(d: Decision) -> None:
-    if d.decision not in writes.DECISION_STORED:
+    if d.decision not in DECISION_STORED:
         raise HTTPException(400, {"error": "bad_decision",
                                   "detail": f"decision must be one of "
-                                            f"{sorted(writes.DECISION_STORED)}"})
+                                            f"{sorted(DECISION_STORED)}"})
     if d.decision == "reject" and not d.reason_code:
         raise HTTPException(400, {"error": "reason_required",
                                   "detail": "a rejection requires a reason_code"})
-    if d.reason_code and d.reason_code not in writes.REASON_CODES:
+    if d.reason_code and d.reason_code not in REASON_CODES:
         raise HTTPException(400, {"error": "bad_reason_code",
                                   "detail": f"reason_code must be one of "
-                                            f"{sorted(writes.REASON_CODES)}"})
+                                            f"{sorted(REASON_CODES)}"})
     if d.decision == "edit" and not d.edited_payload:
         raise HTTPException(400, {"error": "payload_required",
                                   "detail": "an edit requires an edited_payload"})
@@ -74,7 +80,7 @@ def record_decisions(body: Decisions) -> dict:
                       set decision = %(d)s, reason_code = %(rc)s, reason_text = %(rt)s,
                           final_payload = coalesce(%(fp)s::jsonb, proposed_payload)
                     where id = %(i)s::uuid""",
-                {"d": writes.DECISION_STORED[d.decision], "rc": d.reason_code,
+                {"d": DECISION_STORED[d.decision], "rc": d.reason_code,
                  "rt": d.reason_text,
                  "fp": db.json_dumps(d.edited_payload) if d.edited_payload else None,
                  "i": d.plan_item_id})
@@ -140,7 +146,7 @@ def _apply_pending(body: Apply) -> dict:
                             "detail": stale})
             continue
         try:
-            out = writes.command_for(item, body.reason).apply()
+            out = actions.command_for(item, body.reason).apply()
         except GuardrailRejection as e:
             refused.append({"plan_item_id": str(item["id"]), "reason": e.code,
                             "rejected_by": e.rejected_by, "detail": e.explanation})
@@ -163,7 +169,7 @@ def revert(body: Revert) -> dict:
     if not body.reason.strip():
         raise HTTPException(400, {"error": "reason_required",
                                   "detail": "a revert requires a reason"})
-    return {"audit_log_id": body.audit_log_id, **writes.revert_action(
+    return {"audit_log_id": body.audit_log_id, **actions.revert_action(
         body.audit_log_id, body.reason)}
 
 

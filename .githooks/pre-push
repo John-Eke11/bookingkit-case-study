@@ -4,7 +4,7 @@
 set -euo pipefail
 
 PY=".venv/bin/python"; [ -x "$PY" ] || PY="python3"
-MODEL_PATHS='^(prompts/|graphs/|eval/|engine/|config\.py|errors\.py|requirements\.txt)'
+MODEL_PATHS='^(prompts/|agents/|evals/|rules/|guardrails/|metrics/|core/|requirements\.txt)'
 ZERO=0000000000000000000000000000000000000000
 
 changed=""
@@ -24,7 +24,7 @@ echo "pre-push: unit tests"
 
 if echo "$changed" | grep -Eq "$MODEL_PATHS"; then
   echo "pre-push: model-facing files changed, running the eval gate (about 2 minutes)"
-  "$PY" -m eval.gate || { echo "pre-push: eval gate failed, push blocked"; exit 1; }
+  "$PY" -m evals.gate || { echo "pre-push: eval gate failed, push blocked"; exit 1; }
 else
   echo "pre-push: no model-facing changes, eval gate skipped"
 fi

@@ -2,7 +2,7 @@
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-import db
+from core import db
 
 router = APIRouter(prefix="/api", tags=["goals"])
 
