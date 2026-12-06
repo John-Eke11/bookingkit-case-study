@@ -1,4 +1,4 @@
-# Unit tests, then the eval gate.
+# Unit tests, then the eval gate when model-facing files changed.
 name: ci
 
 on:
@@ -41,22 +41,44 @@ jobs:
       AWS_REGION: us-east-1
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check for model-facing changes
+        id: changes
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "${{ github.event_name }}" != "push" ]; then
+            run=true
+          else
+            base="$BEFORE"
+            if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ]; then
+              base="$(git merge-base HEAD origin/main 2>/dev/null || true)"
+            fi
+            if [ -z "$base" ] || scripts/model_changed.sh "$base" HEAD; then run=true; else run=false; fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          [ "$run" = true ] || echo "No model-facing changes; eval gate skipped." | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/setup-python@v5
+        if: steps.changes.outputs.run == 'true'
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
-      - run: pip install -r requirements.txt
+      - if: steps.changes.outputs.run == 'true'
+        run: pip install -r requirements.txt
       - name: Check credentials are configured
+        if: steps.changes.outputs.run == 'true'
         run: |
           if [ -z "$AWS_ACCESS_KEY_ID" ] || [ -z "$AWS_SECRET_ACCESS_KEY" ]; then
             echo "::error::AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY repository secrets are not set"
             exit 1
           fi
       - name: Eval gate (thresholds in evals/thresholds.json)
+        if: steps.changes.outputs.run == 'true'
         run: |
           set -o pipefail
           python -m evals.gate 2>&1 | tee gate.txt
       - name: Summary
-        if: always()
+        if: always() && steps.changes.outputs.run == 'true'
         run: |
           { echo '```'; cat gate.txt 2>/dev/null || echo "gate did not run"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

@@ -162,12 +162,17 @@ takes the majority answer for each case.
 Three reviewer cases that only pass about half the time are listed as `known_weak` in
 `evals/thresholds.json`. They count toward accuracy but can't fail the gate on their own.
 
+The gate only runs when a change can affect the models' answers: prompts, `llm/`, `evals/`,
+`workflows/insights.py`, `workflows/recommend.py`, `core/config.py` (model IDs) or
+`requirements.txt`. That list lives in `scripts/model_changed.sh`. Other changes run the
+tests only.
+
 Where the gate runs:
 
-- **Before every push** (`.githooks/pre-push`): runs the tests, and the gate when
-  model-related code changes. Turn it on with `git config core.hooksPath .githooks`.
-- **GitHub Actions** (`.github/workflows/ci.yml`): tests, then the gate, on every push.
-  Needs the `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` repository secrets.
+- **Before every push** (`.githooks/pre-push`): runs the tests, and the gate if needed.
+  Turn it on with `git config core.hooksPath .githooks`.
+- **GitHub Actions** (`.github/workflows/ci.yml`): the same, on every push. Needs the
+  `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` repository secrets.
 - **Render** only deploys `main` after CI passes.
 - **After deploy** (`.github/workflows/smoke.yml`): waits for the new version to go live,
   then calls the main endpoints once.
