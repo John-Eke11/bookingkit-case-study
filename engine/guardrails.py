@@ -25,6 +25,17 @@ def _limits(experience_id: str) -> dict:
     )
 
 
+def _booking_counts(evidence) -> list[int]:
+    """n_bookings from a slot finding (dict) or a rolled-up one (list of dicts)."""
+    if isinstance(evidence, dict):
+        n = evidence.get("n_bookings")
+        return [n] if n is not None else []
+    if isinstance(evidence, list):
+        return [e["n_bookings"] for e in evidence
+                if isinstance(e, dict) and e.get("n_bookings") is not None]
+    return []
+
+
 def _reject(name: str, explanation: str) -> dict:
     return {"ok": False, "rejected_by": name, "explanation": explanation}
 
@@ -77,13 +88,15 @@ def apply_guardrails(candidate: dict, target_month: int,
                 "payload": {**candidate["payload"], "price_before": before,
                             "price_after": after, "move_pct": round(move, 2)}}}
 
-    # 3 — sample size, already applied by rules.py, re-asserted here for an edited payload
-    if candidate.get("evidence", {}).get("n_bookings") is not None:
+    # 3 — sample size, re-asserted here for an edited payload. A rolled-up finding's
+    # evidence is a list of per-slot dicts, so the weakest slot has to clear the bar.
+    counts = _booking_counts(candidate.get("evidence"))
+    if counts:
         from engine.rules import thresholds
         stored = float(thresholds(candidate["rule_code"]).get("min_bookings", 0))
-        if candidate["evidence"]["n_bookings"] < stored:
+        if min(counts) < stored:
             return _reject("min_bookings",
-                           f"{candidate['evidence']['n_bookings']} bookings is below the "
-                           f"stored minimum of {stored:.0f}")
+                           f"{min(counts)} bookings is below the stored minimum "
+                           f"of {stored:.0f}")
 
     return {"ok": True, "action": candidate}

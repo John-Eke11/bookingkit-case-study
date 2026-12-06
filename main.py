@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 
 import config
 import db
-from api import dashboard, experiences, goals, history
+from api import dashboard, experiences, goals, history, plan
 from errors import GuardrailRejection, OutOfRange, StalePlan
 
 
@@ -56,6 +56,7 @@ app.include_router(dashboard.router)
 app.include_router(history.router)
 app.include_router(goals.router)
 app.include_router(experiences.router)
+app.include_router(plan.router)
 
 
 @app.get("/health")
