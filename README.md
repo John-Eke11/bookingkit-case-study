@@ -295,22 +295,6 @@ latency, errors by kind, and the day's use of the run cap.
 
 Schema changes live in `migrations/` and are applied with `psql -f`.
 
-### Runbook
-
-- **Runs are degraded.** `quality.reasons` says which: too few grounded insights, or the
-  retry budget ran out. Compare `versions` with the last good run. A changed prompt hash
-  points at the prompt (run `python -m eval.gate`); a changed model, or none, points at
-  the model. `model_calls.error` shows whether calls failed or were merely rejected.
-- **Calls are throttled or failing.** `/api/ops/metrics` `errors` groups them by kind.
-  Throttling is a Bedrock quota ceiling, so retrying immediately does not help; lower
-  `SPREEBLICK_MAX_PLAN_RUNS_PER_DAY` until it clears.
-- **Spend needs to stop now.** Set `SPREEBLICK_MAX_PLAN_RUNS_PER_DAY=0` on Render. Reads,
-  decisions, apply and revert keep working; only new runs are refused.
-- **A bad change was applied.** `POST /api/revert-action` with the audit row from
-  `GET /api/audit-log`. Future dates are restored; past ones stand and are reported.
-- **A deploy is bad.** The smoke workflow fails when the new commit does not serve. Revert
-  the commit on `main`, or roll back to the previous deploy from the Render dashboard.
-
 ## Measured cost and latency
 
 Per plan: 16 reader calls plus retries, 16 grounder calls plus retries, 1-2 planner, 1-2
