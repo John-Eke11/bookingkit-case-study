@@ -53,10 +53,20 @@ def converse(role: str, system: str, user: str, schema: dict,
     log_call(workflow=workflow, ref_id=ref_id, role=role, model_id=model_id,
              usage=usage, latency_ms=latency_ms)
 
-    if text is None:
-        raise ValueError(f"{role} returned no text block")
-    return {"data": json.loads(text), "reasoning": reasoning,
-            "usage": usage, "latency_ms": latency_ms}
+    stop = res.get("stopReason")
+    if not text:
+        # A reasoning model can spend the whole budget before emitting the text block.
+        raise ValueError(
+            f"{role} returned no text block (stopReason={stop}, "
+            f"output_tokens={usage.get('outputTokens')}); raise max_tokens")
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as e:
+        raise ValueError(
+            f"{role} returned unparseable JSON (stopReason={stop}, "
+            f"output_tokens={usage.get('outputTokens')}): {e}") from None
+    return {"data": data, "reasoning": reasoning, "usage": usage,
+            "latency_ms": latency_ms, "stop_reason": stop}
 
 
 def log_call(*, workflow: str, role: str | None, model_id: str | None,

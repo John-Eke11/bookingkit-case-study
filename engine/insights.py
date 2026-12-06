@@ -17,7 +17,11 @@ METRICS = {
                                          "fill_rate", "n_bookings")),
     "sellout_lead": ("underpriced", ("weekday", "slot_time", "days_to_sellout",
                                      "fill_rate", "n_bookings")),
-    "channel_exposure": ("unexposed", ("weekday", "slot_time", "fill_rate", "n_bookings")),
+    # channel_count belongs in the per-slot figures: without it the reading described
+    # fill and said nothing about exposure, and the planner reasoned about channels from
+    # the commissioned_share insight instead.
+    "channel_exposure": ("unexposed", ("weekday", "slot_time", "channel_count",
+                                       "fill_rate", "n_bookings")),
 }
 
 READER_SCHEMA = {
@@ -103,8 +107,12 @@ def build(plan: dict, run_id: str | None = None) -> list[dict]:
         if not slots:
             continue
         for metric, (_rule, fields) in METRICS.items():
-            figures = _figures(slots, fields)
-            extra = ({"channel_count": exp_metrics.get(e["id"], {}).get("channel_count")}
+            n_channels = exp_metrics.get(e["id"], {}).get("channel_count")
+            enriched = ([{**s_, "channel_count": n_channels} for s_ in slots]
+                        if metric == "channel_exposure" else slots)
+            figures = _figures(enriched, fields)
+            extra = ({"channel_count": n_channels,
+                      "channels": exp_metrics.get(e["id"], {}).get("channels")}
                      if metric == "channel_exposure" else {})
             sources = ([{"experience": e["title"], "metric": metric}]
                        + figures + ([extra] if extra else []))

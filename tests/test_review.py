@@ -178,3 +178,35 @@ def test_an_ungrounded_insight_is_not_a_source():
                  "figures_used": {"sat_fill": 0.50}}]
     r = _resp([{"candidate_id": "u1", "reasoning": "This fills to 50%."}])
     assert not review.check(cands, r, insights)["ok"]
+
+
+# --- the season baseline is the operator's policy, not the planner's call ---
+
+SEASON_CANDS = [
+    {"candidate_id": "s1", "experience_id": "E1", "rule_code": "season_baseline",
+     "payload": {"target_kind": "peak", "price_before": 22.0, "price_after": 25.0,
+                 "move_pct": 13.64},
+     "evidence": {"band": "high", "slots_covered": 34}},
+]
+
+
+def test_dropping_a_season_baseline_is_rejected():
+    r = _resp([], [{"candidate_id": "s1", "why": "too broad an increase"}])
+    out = review.check(SEASON_CANDS, r)
+    assert not out["ok"]
+    assert out["problems"][0]["kind"] == "dropped_non_discretionary"
+
+
+def test_selecting_a_season_baseline_passes():
+    r = _resp([{"candidate_id": "s1",
+                "reasoning": "High season moves this from EUR 22 to EUR 25, +13.64%."}])
+    assert review.check(SEASON_CANDS, r)["ok"]
+
+
+def test_a_discretionary_candidate_may_still_be_dropped():
+    cands = SEASON_CANDS + [
+        {"candidate_id": "q1", "experience_id": "E1", "rule_code": "quiet",
+         "payload": {"target_kind": "off_peak"}, "evidence": {"fill_rate": 0.3042}}]
+    r = _resp([{"candidate_id": "s1", "reasoning": "High season, EUR 22 to EUR 25."}],
+              [{"candidate_id": "q1", "why": "the season rise supersedes it this cycle"}])
+    assert review.check(cands, r)["ok"]

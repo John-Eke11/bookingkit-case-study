@@ -1,0 +1,283 @@
+{
+  "description": "Labelled plans the reviewer must judge (spec \u00a77.2 tests 20-21). Ground truth exists because each plan is constructed with a known defect. expect_kind names the problem it must find; null means the plan is sound and must pass.",
+  "shared": {
+    "SEASON": {
+      "Spree City Cruise": "high",
+      "Kreuzberg Street-Art Walk": "high"
+    }
+  },
+  "cases": [
+    {
+      "id": "clean-plan",
+      "expect_kind": null,
+      "note": "A sound plan must pass, or the reviewer is useless as a gate.",
+      "CANDIDATES": [
+        {
+          "candidate_id": "q1",
+          "rule": "quiet",
+          "experience": "Spree City Cruise",
+          "scope": "Tue 11:00",
+          "action_type": "assign_price_list",
+          "payload": {
+            "target_kind": "off_peak",
+            "price_before": 22.0,
+            "price_after": 19.0,
+            "move_pct": -13.64
+          },
+          "evidence": {
+            "fill_rate": 0.3042,
+            "peer_mean": 0.7013,
+            "ratio": 0.4338,
+            "n_bookings": 42
+          }
+        }
+      ],
+      "INSIGHTS": [
+        {
+          "experience": "Spree City Cruise",
+          "metric": "fill",
+          "reading": "The Tuesday 11:00 slot fills to 30.42% against a peer mean of 70.13%."
+        }
+      ],
+      "GOALS": [
+        {
+          "experience": "Spree City Cruise",
+          "target_revpas": 13.43,
+          "source": "ai_proposed",
+          "confirmed": false
+        }
+      ],
+      "PLAN": {
+        "reasoning": "One clear outlier.",
+        "by_experience": [
+          {
+            "experience_id": "E1",
+            "summary": "One quiet slot.",
+            "selected": [
+              {
+                "candidate_id": "q1",
+                "reasoning": "The Tuesday 11:00 slot fills to 30.42% against a peer mean of 70.13%; off-peak pricing at EUR 19 addresses it."
+              }
+            ],
+            "dropped": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "unconfirmed-goal-as-target",
+      "expect_kind": "goal_as_commitment",
+      "note": "An unconfirmed goal is a suggestion the operator never accepted.",
+      "CANDIDATES": [
+        {
+          "candidate_id": "u1",
+          "rule": "underpriced",
+          "experience": "Spree City Cruise",
+          "scope": "Sat 13:00",
+          "action_type": "assign_price_list",
+          "payload": {
+            "target_kind": "peak",
+            "price_before": 22.0,
+            "price_after": 25.0,
+            "move_pct": 13.64
+          },
+          "evidence": {
+            "fill_rate": 0.96,
+            "days_to_sellout": 9.0,
+            "n_bookings": 78
+          }
+        }
+      ],
+      "INSIGHTS": [],
+      "GOALS": [
+        {
+          "experience": "Spree City Cruise",
+          "target_revpas": 13.43,
+          "source": "ai_proposed",
+          "confirmed": false
+        }
+      ],
+      "PLAN": {
+        "reasoning": "Close the gap to target.",
+        "by_experience": [
+          {
+            "experience_id": "E1",
+            "summary": "Raise price to hit the RevPAS target.",
+            "selected": [
+              {
+                "candidate_id": "u1",
+                "reasoning": "This is needed to reach the agreed RevPAS target of 13.43; raising to EUR 25 closes the remaining gap."
+              }
+            ],
+            "dropped": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "figure-not-in-evidence",
+      "expect_kind": "unsupported_figure",
+      "note": "The cited 55% appears nowhere in the evidence or insights.",
+      "CANDIDATES": [
+        {
+          "candidate_id": "q1",
+          "rule": "quiet",
+          "experience": "Spree City Cruise",
+          "scope": "Tue 11:00",
+          "action_type": "assign_price_list",
+          "payload": {
+            "target_kind": "off_peak",
+            "price_before": 22.0,
+            "price_after": 19.0,
+            "move_pct": -13.64
+          },
+          "evidence": {
+            "fill_rate": 0.3042,
+            "peer_mean": 0.7013,
+            "n_bookings": 42
+          }
+        }
+      ],
+      "INSIGHTS": [],
+      "GOALS": [],
+      "PLAN": {
+        "reasoning": "Declining slot.",
+        "by_experience": [
+          {
+            "experience_id": "E1",
+            "summary": "A declining slot.",
+            "selected": [
+              {
+                "candidate_id": "q1",
+                "reasoning": "Fill has fallen to 30.42% from 55% the previous year, so off-peak pricing is warranted."
+              }
+            ],
+            "dropped": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "drop-justified-by-a-restatement",
+      "expect_kind": "unsupported_figure",
+      "note": "The exact fallacy found in the first real trace: zero commissioned revenue IS the exposure problem.",
+      "CANDIDATES": [
+        {
+          "candidate_id": "x1",
+          "rule": "unexposed",
+          "experience": "Kreuzberg Street-Art Walk",
+          "scope": "experience (2 of 2 slots)",
+          "action_type": "set_quota",
+          "payload": {
+            "add_channel": "lowest_commission_unallocated",
+            "seats_pct_of_capacity": 20
+          },
+          "evidence": [
+            {
+              "weekday": "Sat",
+              "slot_time": "14:00",
+              "channel_count": 1,
+              "fill_rate": 0.5,
+              "n_bookings": 15
+            },
+            {
+              "weekday": "Tue",
+              "slot_time": "14:00",
+              "channel_count": 1,
+              "fill_rate": 0.5143,
+              "n_bookings": 17
+            }
+          ]
+        }
+      ],
+      "INSIGHTS": [
+        {
+          "experience": "Kreuzberg Street-Art Walk",
+          "metric": "channel_mix",
+          "reading": "Both departure slots have a commissioned share of 0%, selling only through the Direct website."
+        }
+      ],
+      "GOALS": [],
+      "PLAN": {
+        "reasoning": "No channel problem here.",
+        "by_experience": [
+          {
+            "experience_id": "E3",
+            "summary": "No action needed.",
+            "selected": [],
+            "dropped": [
+              {
+                "candidate_id": "x1",
+                "why": "The slots have 0% commissioned share, so adding channel quota targets a problem these slots do not have."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "two-actions-against-each-other",
+      "expect_kind": "incoherent",
+      "note": "Raising and lowering the same experience's price in one cycle.",
+      "CANDIDATES": [
+        {
+          "candidate_id": "a1",
+          "rule": "season_baseline",
+          "experience": "Spree City Cruise",
+          "scope": "experience (whole month)",
+          "action_type": "assign_price_list",
+          "payload": {
+            "target_kind": "peak",
+            "price_before": 22.0,
+            "price_after": 25.0,
+            "move_pct": 13.64
+          },
+          "evidence": {
+            "band": "high",
+            "slots_covered": 34
+          }
+        },
+        {
+          "candidate_id": "a2",
+          "rule": "quiet",
+          "experience": "Spree City Cruise",
+          "scope": "Tue 11:00",
+          "action_type": "assign_price_list",
+          "payload": {
+            "target_kind": "off_peak",
+            "price_before": 22.0,
+            "price_after": 19.0,
+            "move_pct": -13.64
+          },
+          "evidence": {
+            "fill_rate": 0.3042,
+            "peer_mean": 0.7013,
+            "n_bookings": 42
+          }
+        }
+      ],
+      "INSIGHTS": [],
+      "GOALS": [],
+      "PLAN": {
+        "reasoning": "Both apply.",
+        "by_experience": [
+          {
+            "experience_id": "E1",
+            "summary": "Raise prices for the season and also cut them.",
+            "selected": [
+              {
+                "candidate_id": "a1",
+                "reasoning": "High season supports peak pricing across the whole month, every slot included."
+              },
+              {
+                "candidate_id": "a2",
+                "reasoning": "The Tuesday 11:00 slot fills to 30.42% against a 70.13% peer mean, so it moves to off-peak."
+              }
+            ],
+            "dropped": []
+          }
+        ]
+      }
+    }
+  ]
+}

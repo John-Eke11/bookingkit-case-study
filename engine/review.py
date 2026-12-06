@@ -87,6 +87,17 @@ def invented_numerals(text: str, sources: list[Any]) -> list[str]:
     return sorted(set(found))
 
 
+# The operator configured the season map; applying it is not a judgement call.
+NON_DISCRETIONARY = {"season_baseline"}
+
+
+def wrongly_dropped(candidates: list[dict], dropped: list[dict]) -> list[str]:
+    """Non-discretionary candidate ids the planner declined."""
+    mandatory = {str(c["candidate_id"]) for c in candidates
+                 if c.get("rule_code") in NON_DISCRETIONARY}
+    return sorted(mandatory & _ids(dropped))
+
+
 def check(candidates: list[dict], response: dict,
           insights: list[dict] | None = None) -> dict:
     """Run every deterministic check. Returns {ok, problems}.
@@ -110,6 +121,11 @@ def check(candidates: list[dict], response: dict,
     for a in altered_payloads(candidates, selected):
         problems.append({"kind": "altered_payload", **a,
                          "what": "payload differs from the candidate's"})
+
+    for cid in wrongly_dropped(candidates, dropped):
+        problems.append({"kind": "dropped_non_discretionary", "candidate_id": cid,
+                         "what": "a season_baseline candidate is the operator's own "
+                                 "configured policy and may not be dropped"})
 
     for s in selected:
         cid = str(s.get("candidate_id"))
