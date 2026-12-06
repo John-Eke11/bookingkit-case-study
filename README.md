@@ -134,7 +134,7 @@ Component evals for what can be specified up front:
 python eval/run.py            # grounder: 28/28
 python eval/run_reviewer.py   # reviewer: 9/9
 python -m eval.gate            # both, 5 repeats, against eval/thresholds.json
-pytest                        # 134 tests, no models, no network
+pytest                        # 138 tests, no models, no network
 ```
 
 The runners call the same `graphs/llm.py` bindings with the same schema and the same

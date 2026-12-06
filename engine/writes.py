@@ -12,6 +12,7 @@ reverses exactly the rows its own apply wrote and leaves every other change alon
 """
 from __future__ import annotations
 
+import calendar
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Any, ClassVar
@@ -169,8 +170,8 @@ class SetQuota(Action):
     def from_item(cls, item: dict, reason: str) -> SetQuota:
         payload = item["payload"] or {}
         return cls(item, payload.get("date_ids") or [], _allocations(item, payload),
-                   payload.get("valid_from") or str(item["target_month"]),
-                   payload.get("valid_to") or str(item["target_month"]),
+                   payload.get("valid_from") or _month_bounds(item["target_month"])[0],
+                   payload.get("valid_to") or _month_bounds(item["target_month"])[1],
                    payload.get("release_days_before"), reason)
 
     def apply(self) -> dict:
@@ -327,6 +328,13 @@ def _restore(write, row: dict) -> dict:
     if action is None:
         raise GuardrailRejection("not_revertible", f"cannot revert action {row['action']!r}")
     return action.undo(write, row)
+
+
+def _month_bounds(target_month: Any) -> tuple[str, str]:
+    """First and last day of the target month, as ISO dates."""
+    year, month = int(str(target_month)[:4]), int(str(target_month)[5:7])
+    last = calendar.monthrange(year, month)[1]
+    return f"{year:04d}-{month:02d}-01", f"{year:04d}-{month:02d}-{last:02d}"
 
 
 def _future_ids(write, date_ids: list[str]) -> list[str]:

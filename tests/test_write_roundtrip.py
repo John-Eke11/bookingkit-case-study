@@ -170,3 +170,25 @@ def test_an_audit_row_without_what_apply_wrote_is_refused_not_guessed(action, ro
     with pytest.raises(GuardrailRejection) as e:
         writes.ACTIONS[action].undo(lambda *a, **k: [], row)
     assert e.value.rejected_by == "not_revertible"
+
+
+@pytest.mark.parametrize("target_month, last_day", [
+    ("2027-06-01", "2027-06-30"), ("2027-07-01", "2027-07-31"), ("2027-08-01", "2027-08-31"),
+])
+def test_a_quota_without_dates_is_valid_for_the_whole_target_month(target_month, last_day):
+    item = {"id": None, "experience_id": "E1", "action_type": "set_quota",
+            "target_month": target_month,
+            "payload": {"date_ids": ["d1"],
+                        "allocations": [{"channel_id": "c1", "quota_seats": 4}]}}
+    action = writes.command_for(item, REASON)
+    assert (action.valid_from, action.valid_to) == (target_month, last_day)
+
+
+def test_a_quota_payload_with_its_own_dates_keeps_them():
+    item = {"id": None, "experience_id": "E1", "action_type": "set_quota",
+            "target_month": "2027-06-01",
+            "payload": {"date_ids": ["d1"], "valid_from": "2027-06-10",
+                        "valid_to": "2027-06-20",
+                        "allocations": [{"channel_id": "c1", "quota_seats": 4}]}}
+    action = writes.command_for(item, REASON)
+    assert (action.valid_from, action.valid_to) == ("2027-06-10", "2027-06-20")
