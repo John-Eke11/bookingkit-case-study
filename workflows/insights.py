@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import threading
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, TypedDict
 
@@ -175,9 +176,10 @@ def _run_one(state: InsightState) -> dict:
             "attempts": final.get("attempt", 0) + 1}
 
 
-def build(plan: dict, run_id: str | None = None,
-          budget: RetryBudget | None = None) -> list[dict]:
-    """One insight per bundle, run in parallel. Ungrounded ones are dropped."""
+def build(plan: dict, run_id: str | None = None, budget: RetryBudget | None = None,
+          on_progress: Callable[[int, int], None] | None = None) -> list[dict]:
+    """One insight per bundle, run in parallel. Ungrounded ones are dropped.
+    on_progress gets (finished, total) as each insight finishes."""
     from workflows.insight_bundles import jobs_for
 
     states: list[InsightState] = [
@@ -187,8 +189,19 @@ def build(plan: dict, run_id: str | None = None,
          "run_id": run_id, "budget": budget}
         for e, metric, figures, extra, sources in jobs_for(plan)
     ]
+    finished, lock = 0, threading.Lock()
+
+    def run(state: InsightState) -> dict:
+        nonlocal finished
+        out = _run_one(state)
+        if on_progress:
+            with lock:
+                finished += 1
+                on_progress(finished, len(states))
+        return out
+
     with ThreadPoolExecutor(max_workers=8) as pool:
-        return list(pool.map(_run_one, states))
+        return list(pool.map(run, states))
 
 
 def quality(insights: list[dict], budget: RetryBudget | None = None) -> dict:

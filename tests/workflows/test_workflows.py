@@ -413,3 +413,17 @@ def test_em_dashes_are_removed_from_the_plan(monkeypatch):
     exp = recommend._plan(_plan_state()).update["response"]["by_experience"][0]
     assert exp["summary"] == "One quiet proposal, the rest are fine."
     assert exp["selected"][0]["reasoning"] == "Fills to 30%, low."
+
+
+def test_insight_progress_counts_each_finished_insight(monkeypatch):
+    from workflows import insight_bundles
+
+    jobs = [({"id": f"e{i}", "title": f"E{i}"}, "fill_vs_peer", [], {}, []) for i in range(5)]
+    monkeypatch.setattr(insight_bundles, "jobs_for", lambda plan: jobs)
+    monkeypatch.setattr(insights, "_run_one", lambda st: {"experience_id": st["experience_id"]})
+    seen = []
+
+    out = insights.build({}, on_progress=lambda done, total: seen.append((done, total)))
+
+    assert [o["experience_id"] for o in out] == [f"e{i}" for i in range(5)]
+    assert sorted(seen) == [(n, 5) for n in range(1, 6)]

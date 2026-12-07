@@ -33,6 +33,8 @@ class Decisions(BaseModel):
 
 class Apply(BaseModel):
     plan_id: str
+    # Only these items; all approved items on the plan when omitted.
+    plan_item_ids: list[str] | None = None
     reason: str = "approved by operator"
 
 
@@ -88,7 +90,7 @@ def record_decisions(body: Decisions) -> dict:
     return {"plan_id": body.plan_id, "recorded": len(body.decisions)}
 
 
-def _pending_items(plan_id: str) -> list[dict]:
+def _pending_items(plan_id: str, item_ids: list[str] | None = None) -> list[dict]:
     return db.query(
         """select pi.id, pi.experience_id, pi.action_type, pi.rule_code,
                   coalesce(pi.final_payload, pi.proposed_payload) as payload,
@@ -96,10 +98,11 @@ def _pending_items(plan_id: str) -> list[dict]:
              from spreeblick.plan_items pi
              join spreeblick.plans p on p.id = pi.plan_id
             where pi.plan_id = %(p)s::uuid and pi.decision in ('approved', 'edited')
+              and (%(i)s::uuid[] is null or pi.id = any(%(i)s::uuid[]))
               and not exists (select 1 from spreeblick.audit_log al
                                where al.plan_item_id = pi.id and al.reverted_at is null)
             order by pi.experience_id""",
-        {"p": plan_id})
+        {"p": plan_id, "i": item_ids})
 
 
 def _is_stale(item: dict) -> str | None:
@@ -127,7 +130,7 @@ def apply_plan(body: Apply) -> dict:
 
 
 def _apply_pending(body: Apply) -> dict:
-    items = _pending_items(body.plan_id)
+    items = _pending_items(body.plan_id, body.plan_item_ids)
     if not items:
         raise HTTPException(409, {
             "error": "nothing_to_apply",

@@ -140,3 +140,34 @@ def test_a_plan_carries_its_run_quality():
     resp = client.get("/api/plan", params={"plan_id": str(row["plan_id"])})
     assert resp.status_code == 200
     assert isinstance(resp.json()["quality"], dict)
+
+
+@pytest.mark.db
+def test_a_plan_carries_chart_data_for_each_experience():
+    from api.plan import SLOT_FIELDS
+    from core import db
+
+    row = db.query_one(
+        "select plan_id from spreeblick.plan_runs where plan_id is not null limit 1")
+    if row is None:
+        pytest.skip("no finished run")
+    body = client.get("/api/plan", params={"plan_id": str(row["plan_id"])}).json()
+    assert body["by_experience"]
+    for e in body["by_experience"]:
+        assert {"items", "insights", "slots", "channels"} <= set(e)
+        assert e["slots"], f"{e['title']} has no slots to chart"
+        for s in e["slots"]:
+            assert set(SLOT_FIELDS) <= set(s)
+        for i in e["insights"]:
+            assert "insight_metric" in i
+
+
+@pytest.mark.db
+def test_a_run_reports_its_progress():
+    from core import db
+
+    row = db.query_one("select id from spreeblick.plan_runs limit 1")
+    if row is None:
+        pytest.skip("no run")
+    body = client.get("/api/plan-run", params={"run_id": str(row["id"])}).json()
+    assert isinstance(body["progress"], dict)

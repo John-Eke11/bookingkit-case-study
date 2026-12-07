@@ -248,7 +248,7 @@ def test_a_duplicate_apply_is_reported_as_already_applied(rollback_db, monkeypat
     from api import apply as apply_api
 
     item = {**_item("set_quota"), "decision": "approved"}
-    monkeypatch.setattr(apply_api, "_pending_items", lambda plan_id: [item, item])
+    monkeypatch.setattr(apply_api, "_pending_items", lambda plan_id, ids=None: [item, item])
     out = apply_api.apply_plan(apply_api.Apply(plan_id="p"))
 
     assert len(out["applied"]) == 1
@@ -268,7 +268,37 @@ def test_apply_holds_a_lock_per_plan(rollback_db, monkeypatch):
         yield
 
     monkeypatch.setattr(db, "advisory_lock", lock)
-    monkeypatch.setattr(apply_api, "_pending_items", lambda plan_id: [])
+    monkeypatch.setattr(apply_api, "_pending_items", lambda plan_id, ids=None: [])
     with pytest.raises(Exception):
         apply_api.apply_plan(apply_api.Apply(plan_id="plan-1"))
     assert taken == [("apply_plan", "plan-1")]
+
+
+def test_apply_plan_touches_only_the_items_named(rollback_db):
+    from fastapi.testclient import TestClient
+
+    from main import app
+
+    plan = db.query_one(
+        """select pi.plan_id from spreeblick.plan_items pi
+             join spreeblick.plans p on p.id = pi.plan_id
+            where extract(year from p.target_month) = 2027
+              and not exists (select 1 from spreeblick.audit_log al
+                               where al.plan_item_id = pi.id and al.reverted_at is null)
+            group by pi.plan_id having count(*) >= 2 limit 1""")
+    if plan is None:
+        pytest.skip("no 2027 plan with two unapplied items")
+    ids = [str(r["id"]) for r in db.query(
+        """select id from spreeblick.plan_items pi where plan_id = %(p)s::uuid
+              and not exists (select 1 from spreeblick.audit_log al
+                               where al.plan_item_id = pi.id and al.reverted_at is null)
+            order by id""",
+        {"p": plan["plan_id"]})]
+    rollback_db("update spreeblick.plan_items set decision = 'approved' "
+                "where id = any(%(i)s::uuid[])", {"i": ids})
+
+    body = TestClient(app).post("/api/apply-plan", json={
+        "plan_id": str(plan["plan_id"]), "plan_item_ids": ids[:1]}).json()
+
+    touched = {r["plan_item_id"] for r in body["applied"] + body["refused"]}
+    assert touched == {ids[0]}

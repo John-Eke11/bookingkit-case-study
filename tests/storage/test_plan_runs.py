@@ -82,3 +82,19 @@ def test_a_prompt_edit_changes_its_version(monkeypatch):
     before = prompts.versions()["prompts"]["grounder"]
     monkeypatch.setattr(prompts, "prompt", lambda name: "edited")
     assert prompts.versions()["prompts"]["grounder"] != before
+
+
+def test_progress_is_recorded_only_while_a_run_is_generating(rollback_db):
+    _clear_today(rollback_db)
+    run_id = str(plan_runs.start(2027, 7)["id"])
+
+    plan_runs.progress(run_id, "insights", 3, 16)
+    row = db.query_one("select progress from spreeblick.plan_runs where id = %(i)s::uuid",
+                       {"i": run_id})
+    assert row["progress"] == {"stage": "insights", "done": 3, "total": 16}
+
+    plan_runs.fail(run_id, "test")
+    plan_runs.progress(run_id, "planning")
+    row = db.query_one("select progress from spreeblick.plan_runs where id = %(i)s::uuid",
+                       {"i": run_id})
+    assert row["progress"]["stage"] == "insights"

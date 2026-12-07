@@ -87,6 +87,19 @@ def _check_daily_cap() -> None:
                           max(60, row["retry_after"] or 24 * 3600))
 
 
+def progress(run_id: str, stage: str, done: int | None = None,
+             total: int | None = None) -> None:
+    """Record how far a run has got. Never raises."""
+    try:
+        db.execute(
+            """update spreeblick.plan_runs set progress = %(p)s::jsonb
+                where id = %(id)s::uuid and status = 'generating'""",
+            {"id": run_id, "p": db.json_dumps({"stage": stage, "done": done, "total": total})},
+        )
+    except Exception as e:  # noqa: BLE001
+        print(f"[plan_runs] progress update dropped: {e}")
+
+
 def fail(run_id: str, error: str) -> None:
     db.execute(
         """update spreeblick.plan_runs
@@ -109,15 +122,19 @@ def _expected_before(candidate: dict, target_year: int, target_month: int) -> di
         {"e": eid})}
 
 
-def _date_ids(candidate: dict, target_year: int, target_month: int) -> list[str]:
-    """The dates an action covers."""
+def _slots(candidate: dict, target_year: int, target_month: int) -> list[dict]:
+    """The weekday and time slots an action covers."""
     if candidate.get("level") == "experience" or candidate.get("weekday") in (None, "*"):
-        slots = candidate.get("slots") or db.query(
-            candidates.SLOT_QUERY,
-            {"e": candidate["experience_id"], "y": target_year, "m": target_month})
-    else:
-        slots = [{"weekday": candidate["weekday"], "slot_time": candidate["slot_time"]}]
+        return [{"weekday": s["weekday"], "slot_time": s["slot_time"]}
+                for s in candidate.get("slots") or db.query(
+                    candidates.SLOT_QUERY,
+                    {"e": candidate["experience_id"], "y": target_year, "m": target_month})]
+    return [{"weekday": candidate["weekday"], "slot_time": candidate["slot_time"]}]
 
+
+def _date_ids(candidate: dict, slots: list[dict], target_year: int,
+              target_month: int) -> list[str]:
+    """The dates an action covers."""
     out: list[str] = []
     for s in slots:
         out += sales.slot_date_ids(target_year, target_month,
@@ -162,10 +179,12 @@ def finish(run_id: str, plan: dict, insights: list[dict], result: dict,
             cand = by_id.get(s["candidate_id"])
             if cand is None or cand["action_type"] not in ACTIONS:
                 continue
+            slots = _slots(cand, target["year"], target["month"])
             payload = {
                 **cand["payload"],
                 "candidate_id": cand["candidate_id"],
-                "date_ids": _date_ids(cand, target["year"], target["month"]),
+                "slots": slots,
+                "date_ids": _date_ids(cand, slots, target["year"], target["month"]),
                 "expected_before": _expected_before(cand, target["year"], target["month"]),
             }
             write(

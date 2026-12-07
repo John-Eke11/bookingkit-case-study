@@ -198,7 +198,8 @@ Nothing is written until the operator decides.
 
 ```
 POST /api/decisions       approve, edit or reject each proposal
-POST /api/apply-plan      apply approved proposals; each one succeeds or fails on its own
+POST /api/apply-plan      apply approved proposals, all or the ones named; each one
+                          succeeds or fails on its own
 POST /api/revert-action   undo a change (future dates only)
 GET  /api/audit-log       every change made
 ```
@@ -231,7 +232,8 @@ are allowed. The full API is at `/docs`.
 | `SPREEBLICK_MIN_GROUNDED_SHARE` | 0.75 | If fewer insights than this pass the check, the plan is flagged as lower confidence. |
 
 - A plan item can only be applied once, unless it's undone first.
-- Each plan run records which prompt and model versions produced it.
+- Each plan run records which prompt and model versions produced it, and reports how far
+  it has got (rules, insights done out of total, planning, saving) while it runs.
 - Every model call is logged, failed ones included, with the error.
 - `GET /api/ops/metrics?days=7` shows runs, error rates, response times and today's run count.
 

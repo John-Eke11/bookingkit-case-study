@@ -5,6 +5,7 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
 from pydantic import BaseModel
 
 from core import config, db
+from metrics import sales
 from rules import candidates
 from storage import plan_runs
 from workflows import insights, recommend
@@ -20,10 +21,15 @@ class GeneratePlan(BaseModel):
 def _generate(run_id: str, year: int, month: int) -> None:
     """Generate the plan in the background."""
     try:
+        plan_runs.progress(run_id, "rules")
         plan = candidates.build(year, month)
         budget = insights.RetryBudget(config.MAX_RETRIES_PER_PLAN)
-        ins = insights.build(plan, run_id=run_id, budget=budget)
+        ins = insights.build(
+            plan, run_id=run_id, budget=budget,
+            on_progress=lambda done, total: plan_runs.progress(run_id, "insights", done, total))
+        plan_runs.progress(run_id, "planning")
         result = recommend.run(plan, ins, run_id=run_id)
+        plan_runs.progress(run_id, "saving")
         plan_runs.finish(run_id, plan, ins, result, insights.quality(ins, budget))
     except Exception as e:  # noqa: BLE001
         plan_runs.fail(run_id, f"{type(e).__name__}: {e}")
@@ -55,14 +61,41 @@ def plan_run(run_id: str = Query(...)) -> dict:
     plan_runs.sweep_stale()
     row = db.query_one(
         """select id, status, target_month, baseline_month, plan_id, review_status,
-                  review_problems, dropped, error, quality, versions, started_at,
-                  finished_at
+                  review_problems, dropped, error, quality, versions, progress,
+                  started_at, finished_at
              from spreeblick.plan_runs where id = %(id)s::uuid""",
         {"id": run_id},
     )
     if not row:
         raise HTTPException(404, {"error": "run_not_found"})
     return row
+
+
+# Per-slot figures from the baseline month, for the analysis charts.
+SLOT_FIELDS = ("weekday", "slot_time", "departures", "capacity_seats", "seats_sold",
+               "fill_rate", "peer_mean_fill_rate_within_experience", "commissioned_share",
+               "days_to_sellout", "n_bookings", "net_revenue", "revpas", "compared")
+
+
+def _experience(by_exp: dict, experience_id: str, title: str) -> dict:
+    return by_exp.setdefault(title, {"experience_id": experience_id, "title": title,
+                                     "items": [], "insights": [], "slots": []})
+
+
+def _chart_data(base_year: int, month: int, target_year: int) -> tuple[list[dict], dict]:
+    """Baseline slot metrics, each marked with whether the planned month runs it too,
+    and each experience's standing channels."""
+    planned = {(str(r["experience_id"]), r["weekday"], r["slot_time"]) for r in db.query(
+        """select distinct experience_id, weekday, slot_time from spreeblick.history
+            where extract(year from local_date) = %(y)s
+              and extract(month from local_date) = %(m)s""",
+        {"y": target_year, "m": month})}
+    slots = sales.slot_metrics(base_year, month)
+    for s in slots:
+        s["compared"] = (str(s["experience_id"]), s["weekday"], s["slot_time"]) in planned
+    channels = {str(e["experience_id"]): e["channels"]
+                for e in sales.experience_metrics(base_year, month)}
+    return slots, channels
 
 
 @router.get("/plan")
@@ -86,7 +119,8 @@ def plan(plan_id: str = Query(...)) -> dict:
         {"id": plan_id},
     )
     insights_rows = db.query(
-        """select pin.experience_id, e.title, pin.metric, pin.values, pin.narrative,
+        """select pin.experience_id, e.title, pin.metric,
+                  pin.values->>'_metric' as insight_metric, pin.values, pin.narrative,
                   pin.grounding_status
              from spreeblick.plan_insights pin
              join spreeblick.experiences e on e.id = pin.experience_id
@@ -100,12 +134,19 @@ def plan(plan_id: str = Query(...)) -> dict:
         {"id": plan_id},
     ) or {}
 
+    base_year, base_month = (int(x) for x in str(head["baseline_month"])[:7].split("-"))
+    target_year = int(str(head["target_month"])[:4])
+    slots, channels = _chart_data(base_year, base_month, target_year)
+
     by_exp: dict = {}
     for key, rows in (("items", items), ("insights", insights_rows)):
         for i in rows:
-            by_exp.setdefault(i["title"], {"experience_id": i["experience_id"],
-                                           "title": i["title"], "items": [], "insights": []})
-            by_exp[i["title"]][key].append(i)
+            _experience(by_exp, i["experience_id"], i["title"])[key].append(i)
+    for s in slots:
+        _experience(by_exp, s["experience_id"], s["experience"])["slots"].append(
+            {k: s[k] for k in SLOT_FIELDS})
+    for e in by_exp.values():
+        e["channels"] = channels.get(str(e["experience_id"]), [])
 
     return {**head,
             "review": {"status": run.get("review_status"),
