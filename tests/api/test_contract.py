@@ -202,6 +202,7 @@ def test_a_plan_carries_prices_and_each_items_state():
             assert {"final_payload", "applied_at", "decision"} <= set(item)
 
 
+@pytest.mark.db
 def test_deleting_an_unknown_plan_is_named_not_empty(rollback_db):
     resp = client.delete(f"/api/plans/{NOWHERE}")
     assert resp.status_code == 404
