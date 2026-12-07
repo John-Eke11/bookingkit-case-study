@@ -22,7 +22,8 @@ THRESHOLD_RANGES = {
 def _slots(year: int, month: int, experience_id: str) -> list[dict]:
     return db.query(
         """select date_id, local_date, weekday, slot_time, capacity, price_list,
-                  seats_sold, fill_rate, net_revenue
+                  seats_sold, fill_rate, net_revenue,
+                  (select d.series_id from spreeblick.dates d where d.id = date_id) as series_id
              from spreeblick.history
             where experience_id = %(e)s::uuid
               and extract(year from local_date) = %(y)s
@@ -202,6 +203,7 @@ def calendar(experience_id: str = Query(...), month: int = Query(...)) -> dict:
                 key = (r["weekday"], r["slot_time"])
                 d = str(r["date_id"])
                 row |= {"gate_status": diff["status_by_slot"].get(key, "matched"),
+                        "series_id": r["series_id"],
                         "channels": seats.get(d, channels), "changes": changes.get(d, [])}
             out.append(row)
         return out

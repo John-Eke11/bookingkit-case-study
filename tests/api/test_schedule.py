@@ -198,6 +198,7 @@ def test_overriding_one_appointment_shows_on_the_calendar_as_yours(rollback_db):
     cal = client.get("/api/experiences/calendar", params={"experience_id": eid, "month": 6}).json()
     row = next(r for r in cal["planned"] if r["date_id"] == first["id"])
     assert row["slot_time"] == "16:00" and row["price_list"] == "off_peak"
+    assert row["series_id"] == first["series_id"]
     assert {c["name"]: c["quota_seats"] for c in row["channels"]} == {
         "Direct website": 10, "Berlin hotel desk": 4}
     changes = {c["what"]: c for c in row["changes"]}
