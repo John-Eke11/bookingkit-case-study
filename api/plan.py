@@ -1,9 +1,10 @@
-"""Start a plan run and poll it."""
+"""Start a plan run, poll it, and read saved plans."""
 from __future__ import annotations
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
 from pydantic import BaseModel
 
+from api import experiences
 from core import config, db
 from metrics import sales
 from rules import candidates
@@ -98,6 +99,33 @@ def _chart_data(base_year: int, month: int, target_year: int) -> tuple[list[dict
     return slots, channels
 
 
+@router.get("/plans")
+def plans() -> dict:
+    """Every saved plan, newest first, with how far the operator has got with it."""
+    rows = db.query(
+        """select p.id as plan_id, p.target_month, p.baseline_month, p.created_at,
+                  r.review_status, r.quality,
+                  jsonb_array_length(coalesce(r.dropped, '[]'::jsonb)) as dropped,
+                  count(pi.id)::int as items,
+                  count(pi.id) filter (where pi.decision = 'pending')::int  as pending,
+                  count(pi.id) filter (where pi.decision = 'approved')::int as approved,
+                  count(pi.id) filter (where pi.decision = 'edited')::int   as edited,
+                  count(pi.id) filter (where pi.decision = 'rejected')::int as rejected,
+                  count(pi.id) filter (where exists (
+                      select 1 from spreeblick.audit_log al
+                       where al.plan_item_id = pi.id and al.action <> 'revert'
+                         and al.reverted_at is null))::int                   as applied
+             from spreeblick.plans p
+             left join spreeblick.plan_runs r on r.plan_id = p.id
+             left join spreeblick.plan_items pi on pi.plan_id = p.id
+            where p.vendor_id = %(vendor)s::uuid
+            group by p.id, r.review_status, r.quality, r.dropped
+            order by p.created_at desc""",
+        db.VENDOR,
+    )
+    return {"plans": rows}
+
+
 @router.get("/plan")
 def plan(plan_id: str = Query(...)) -> dict:
     head = db.query_one(
@@ -110,8 +138,11 @@ def plan(plan_id: str = Query(...)) -> dict:
 
     items = db.query(
         """select pi.id as plan_item_id, pi.experience_id, e.title, pi.rule_code,
-                  pi.action_type, pi.proposed_payload, pi.reasoning, pi.decision,
-                  pi.reason_code, pi.reason_text
+                  pi.action_type, pi.proposed_payload, pi.final_payload, pi.reasoning,
+                  pi.decision, pi.reason_code, pi.reason_text,
+                  (select max(al.applied_at) from spreeblick.audit_log al
+                    where al.plan_item_id = pi.id and al.action <> 'revert'
+                      and al.reverted_at is null) as applied_at
              from spreeblick.plan_items pi
              join spreeblick.experiences e on e.id = pi.experience_id
             where pi.plan_id = %(id)s::uuid
@@ -145,8 +176,10 @@ def plan(plan_id: str = Query(...)) -> dict:
     for s in slots:
         _experience(by_exp, s["experience_id"], s["experience"])["slots"].append(
             {k: s[k] for k in SLOT_FIELDS})
+    price_lists = experiences.prices()
     for e in by_exp.values():
         e["channels"] = channels.get(str(e["experience_id"]), [])
+        e["prices"] = price_lists.get(str(e["experience_id"]), {})
 
     return {**head,
             "review": {"status": run.get("review_status"),

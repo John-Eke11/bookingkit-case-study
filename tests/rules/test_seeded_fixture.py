@@ -272,3 +272,12 @@ def test_three_season_actions_survive_and_potsdam_does_not(pipeline):
                 for c in pipeline["season_candidates"]}
     assert verdicts["Potsdam Palaces Day Trip"] is False
     assert all(v for k, v in verdicts.items() if k != "Potsdam Palaces Day Trip")
+
+
+@pytest.mark.db
+def test_days_to_sellout_is_never_negative():
+    from metrics import sales
+
+    for month in (6, 7, 8):
+        for s in sales.slot_metrics(2026, month):
+            assert s["days_to_sellout"] is None or s["days_to_sellout"] >= 0

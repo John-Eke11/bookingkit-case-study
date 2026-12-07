@@ -100,7 +100,8 @@ def _pending_items(plan_id: str, item_ids: list[str] | None = None) -> list[dict
             where pi.plan_id = %(p)s::uuid and pi.decision in ('approved', 'edited')
               and (%(i)s::uuid[] is null or pi.id = any(%(i)s::uuid[]))
               and not exists (select 1 from spreeblick.audit_log al
-                               where al.plan_item_id = pi.id and al.reverted_at is null)
+                               where al.plan_item_id = pi.id and al.action <> 'revert'
+                                 and al.reverted_at is null)
             order by pi.experience_id""",
         {"p": plan_id, "i": item_ids})
 

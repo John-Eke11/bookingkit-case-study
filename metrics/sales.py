@@ -97,7 +97,9 @@ def slot_metrics(year: int, month: int, experience_id: str | None = None) -> lis
                        / nullif(sum(bk.net_revenue), 0), 4)      as commissioned_share,
                  round(avg(ch.mean_lead)::numeric, 2)            as mean_lead_time_days,
                  round(avg(ch.cancel_rate)::numeric, 4)          as cancellation_rate,
-                 round(avg(so.dts)::numeric, 2)                  as days_to_sellout,
+                 -- selling out on the day counts as 0 days, not hours past midnight
+                 round(avg(case when so.dts < 0 then 0 else so.dts end)::numeric, 2)
+                                                                 as days_to_sellout,
                  coalesce(sum(ch.n_bookings), 0)::int            as n_bookings
             from dep d
             left join bk on bk.date_id = d.date_id

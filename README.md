@@ -197,6 +197,7 @@ Database tests run inside a transaction that's rolled back, so they leave no dat
 Nothing is written until the operator decides.
 
 ```
+GET  /api/plans           every saved plan, with how many proposals are decided and applied
 POST /api/decisions       approve, edit or reject each proposal
 POST /api/apply-plan      apply approved proposals, all or the ones named; each one
                           succeeds or fails on its own
@@ -208,7 +209,9 @@ GET  /api/audit-log       every change made
 - If the setup changed since the plan was made, that proposal is refused.
 - Each change and its audit log entry are saved together.
 - A rejection needs a reason from a fixed list, so reasons can be counted per rule.
-- Undo only touches future dates. Bookings already made stay as they are.
+- Undo only touches future dates. Bookings already made stay as they are. An undone
+  change can be applied again.
+- Plans are saved, so the operator can come back to one later and decide the rest.
 - Each type of change lives in its own file under `actions/`, with its apply and undo side
   by side.
 

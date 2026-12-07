@@ -302,3 +302,27 @@ def test_apply_plan_touches_only_the_items_named(rollback_db):
 
     touched = {r["plan_item_id"] for r in body["applied"] + body["refused"]}
     assert touched == {ids[0]}
+
+
+def test_an_undone_item_can_be_applied_again(rollback_db):
+    from api import apply as apply_api
+
+    item = db.query_one(
+        """select pi.id, pi.plan_id from spreeblick.plan_items pi
+            where not exists (select 1 from spreeblick.audit_log al
+                               where al.plan_item_id = pi.id) limit 1""")
+    if item is None:
+        pytest.skip("no plan item without audit rows")
+    rollback_db("update spreeblick.plan_items set decision = 'approved' where id = %(i)s::uuid",
+                {"i": item["id"]})
+    rollback_db("""insert into spreeblick.audit_log
+                     (plan_item_id, actor, action, payload_before, payload_after,
+                      applied_at, reverted_at)
+                   values (%(i)s::uuid, 'operator', 'assign_price_list', '{}', '{}',
+                           now(), now()),
+                          (%(i)s::uuid, 'operator', 'revert', '{}', '{}', now(), null)""",
+                {"i": item["id"]})
+
+    pending = apply_api._pending_items(str(item["plan_id"]), [str(item["id"])])
+
+    assert [str(r["id"]) for r in pending] == [str(item["id"])]

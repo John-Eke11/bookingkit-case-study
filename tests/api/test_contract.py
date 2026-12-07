@@ -171,3 +171,32 @@ def test_a_run_reports_its_progress():
         pytest.skip("no run")
     body = client.get("/api/plan-run", params={"run_id": str(row["id"])}).json()
     assert isinstance(body["progress"], dict)
+
+
+@pytest.mark.db
+def test_saved_plans_are_listed_newest_first_with_decision_counts():
+    body = client.get("/api/plans").json()
+    plans = body["plans"]
+    if not plans:
+        pytest.skip("no saved plan")
+    for p in plans:
+        assert {"plan_id", "target_month", "created_at", "items", "pending", "approved",
+                "edited", "rejected", "applied", "dropped", "review_status"} <= set(p)
+        assert p["pending"] + p["approved"] + p["edited"] + p["rejected"] == p["items"]
+    created = [p["created_at"] for p in plans]
+    assert created == sorted(created, reverse=True)
+
+
+@pytest.mark.db
+def test_a_plan_carries_prices_and_each_items_state():
+    from core import db
+
+    row = db.query_one(
+        "select plan_id from spreeblick.plan_runs where plan_id is not null limit 1")
+    if row is None:
+        pytest.skip("no finished run")
+    body = client.get("/api/plan", params={"plan_id": str(row["plan_id"])}).json()
+    for e in body["by_experience"]:
+        assert isinstance(e["prices"], dict)
+        for item in e["items"]:
+            assert {"final_payload", "applied_at", "decision"} <= set(item)

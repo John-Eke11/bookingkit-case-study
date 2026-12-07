@@ -32,17 +32,15 @@ def _slots(year: int, month: int, experience_id: str) -> list[dict]:
     )
 
 
-def _prices(experience_id: str) -> dict:
-    rows = db.query(
-        """select pl.kind, p.entry_unit, p.value
-             from spreeblick.price_lists pl
-             join spreeblick.prices p on p.price_list_id = pl.id
-            where pl.experience_id = %(e)s::uuid""",
-        {"e": experience_id},
-    )
+def prices() -> dict[str, dict]:
+    """Each experience's price lists: {experience_id: {kind: {entry_unit: price}}}."""
     out: dict = {}
-    for r in rows:
-        out.setdefault(r["kind"], {})[r["entry_unit"].lower()] = float(r["value"])
+    for r in db.query(
+        """select pl.experience_id, pl.kind, p.entry_unit, p.value
+             from spreeblick.price_lists pl
+             join spreeblick.prices p on p.price_list_id = pl.id"""):
+        (out.setdefault(str(r["experience_id"]), {}).setdefault(r["kind"], {})
+            [r["entry_unit"].lower()]) = float(r["value"])
     return out
 
 
@@ -70,7 +68,8 @@ def calendar(experience_id: str = Query(...), month: int = Query(...)) -> dict:
 
     baseline, planned = _slots(base_year, month, experience_id), _slots(plan_year, month, experience_id)
     diff = comparable_slots.changed_since_baseline(baseline, planned)
-    prices, channels = _prices(experience_id), _channels(experience_id)
+    prices_by_kind = prices().get(str(exp["id"]), {})
+    channels = _channels(experience_id)
 
     def shape(rows, with_actuals: bool) -> list[dict]:
         out = []
@@ -79,8 +78,8 @@ def calendar(experience_id: str = Query(...), month: int = Query(...)) -> dict:
                 "date_id": r["date_id"], "local_date": r["local_date"],
                 "weekday": r["weekday"], "slot_time": r["slot_time"],
                 "capacity": r["capacity"], "price_list": r["price_list"],
-                "adult_price": prices.get(r["price_list"], {}).get("adult"),
-                "child_price": prices.get(r["price_list"], {}).get("child"),
+                "adult_price": prices_by_kind.get(r["price_list"], {}).get("adult"),
+                "child_price": prices_by_kind.get(r["price_list"], {}).get("child"),
                 "channels": channels,
             }
             if with_actuals:
