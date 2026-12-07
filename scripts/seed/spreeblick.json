@@ -11391,19 +11391,13 @@
 },
 {
 "experience_id": "11111111-1111-1111-1111-111111111103",
-"rule_overrides": {
-"quiet": {
-"thresholds": {
-"max_ratio_to_peer_avg": 0.55
-}
-}
-},
+"rule_overrides": {},
 "season_map": {
 "high": "peak",
 "low": "off_peak",
 "mid": "standard"
 },
-"updated_at": "2026-12-06T13:34:19.832590+00:00"
+"updated_at": "2026-12-07T16:34:09.936990+00:00"
 }
 ],
 "experiences": [
