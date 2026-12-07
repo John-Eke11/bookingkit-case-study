@@ -13,6 +13,9 @@ _CLOCK = re.compile(r"\b\d{1,2}:\d{2}\b|\b\d{1,2}(?::\d{2})?\s?[ap]\.?m\b\.?", r
 # Internal field and rule names, which the operator never sees.
 _INTERNAL_NAME = re.compile(r"\b[a-z]+(?:_[a-z0-9]+)+\b|\b(?:non-)?droppable\b|\bpeer mean\b",
                             re.IGNORECASE)
+# The reader named in the third person; text speaks to her as "you".
+_THIRD_PERSON = re.compile(
+    r"\b(?:the\s+)?operators?(?:'s|\u2019s)?\b|\bthe\s+owner(?:'s|\u2019s)?\b", re.IGNORECASE)
 # Counts written as words of things the data counts, which cite a figure as digits do.
 _WORD_VALUE = {w: i for i, w in enumerate(
     "one two three four five six seven eight nine ten".split(), start=1)}
@@ -134,6 +137,11 @@ def internal_names(text: str | None, typed_names: Iterable[str] = ()) -> list[st
     return sorted({m.group(0) for m in _INTERNAL_NAME.finditer(text)})
 
 
+def third_person(text: str | None) -> list[str]:
+    """Where text calls its reader "the operator" or "the owner" instead of "you"."""
+    return sorted({m.group(0) for m in _THIRD_PERSON.finditer(text or "")})
+
+
 def without_dashes(text: str | None) -> str | None:
     """Text with em dashes removed: a range becomes a hyphen, a dash at either end or
     beside punctuation is dropped, and one between words becomes a comma."""
@@ -240,6 +248,11 @@ def check(candidates: list[dict], response: dict,
                              "what": f"uses internal names the operator does not know: "
                                      f"{', '.join(names)}",
                              "fix": "say what each one means in plain words"})
+        third = third_person(text)
+        if third:
+            problems.append({"kind": "third_person", key: ref,
+                             "what": f"calls the reader {', '.join(third)}",
+                             "fix": "write to her as \"you\" and \"your\""})
 
     for cid in wrongly_dropped(candidates, dropped):
         problems.append({"kind": "dropped_non_discretionary", "candidate_id": cid,

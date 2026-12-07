@@ -91,9 +91,10 @@ Key design choices:
 - **Models can't change the numbers.** The planner only chooses from the candidates it's
   given. Code confirms it didn't invent a change, alter one, quote a figure that isn't in
   the data, skip a required change, or give a reason without citing a figure.
-- **Written for the operator.** Insights and plans use plain words, whole-number
-  percentages and euro prices. Code sends back any text that uses an internal field or
-  rule name, replaces em dashes with commas, and calls a candidate a "proposal".
+- **Written to the operator.** Insights and plans speak to her as "you" and "your", in
+  plain words, whole-number percentages and euro prices. Code sends back any text that
+  calls her "the operator" or "the owner" or uses an internal field or rule name, replaces
+  em dashes with commas, and calls a candidate a "proposal".
 - **Checkers judge the output, not the reasoning.** The checking models see the result
   without the writer's working notes.
 - **Every failure has one clear response.** A rejected insight is rewritten with the
@@ -154,7 +155,7 @@ Things learned while testing:
 
 ### Model evals
 
-- `evals/datasets/grounding.json`: 28 labelled insights the grounder must judge correctly.
+- `evals/datasets/grounding.json`: 30 labelled insights the grounder must judge correctly.
 - `evals/datasets/reviewer.json`: 8 labelled plans the reviewer must judge correctly.
 
 ```bash
@@ -180,7 +181,7 @@ takes the majority answer for each case.
 
 | | Accuracy | Bad cases missed | Good cases rejected |
 |---|---|---|---|
-| Grounder | at least 27 of 28 | 0 | at most 1 |
+| Grounder | at least 29 of 30 | 0 | at most 1 |
 | Reviewer | at least 6 of 8 | 0 | 0 |
 
 Three reviewer cases that only pass about half the time are listed as `known_weak` in

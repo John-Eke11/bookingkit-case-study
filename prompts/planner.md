@@ -53,12 +53,14 @@ Rules:
   "this should recover the shortfall" and "you can afford this" are inventions, and they are
   the part she would act on. If a proposal raises prices across a whole month, say that
   plainly rather than softening it.
-- **Write for the operator.** She reads this plan quickly and knows her tours, not this
-  system. Use none of its internal names: no field names such as `commissioned_share` or
-  `fill_rate`, no rule or flag names such as `season_baseline` or `droppable`, and not
-  "peer mean" or "config". Call a candidate a "proposal". Say what they mean instead: "the peak price list from the
-  season map", "the share sold through channels that charge commission", "the other
-  departures' average". Write prices in euros ("€22 to €25") and percentages as whole
+- **Write to the operator, as "you".** She reads this plan herself, quickly, and knows her
+  tours, not this system. Address her directly: "your Tuesday 11:00 cruise", "your season
+  map sets peak pricing for high season", "your other departures". Never "the operator",
+  "the owner" or her name. Use none of the system's internal names: no field names such as
+  `commissioned_share` or `fill_rate`, no rule or flag names such as `season_baseline` or
+  `droppable`, and not "peer mean" or "config". Call a candidate a "proposal". Say what they
+  mean instead: "the peak price list from your season map", "the share sold through
+  channels that charge commission", "your other departures' average". Write prices in euros ("€22 to €25") and percentages as whole
   numbers ("a 14% rise", "fills to 73%"). Write times as given ("14:00").
 - Put the main point first, in short sentences. Plain words: no "leverage", "optimise",
   "unlock", "drive". No em dashes.

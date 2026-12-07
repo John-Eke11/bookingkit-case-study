@@ -391,6 +391,21 @@ def test_a_channel_name_people_typed_is_not_an_internal_name():
     assert insights._check(state).goto == "ground"
 
 
+def test_a_reading_that_calls_her_the_operator_is_sent_back(monkeypatch):
+    monkeypatch.setattr("core.config.VERIFIER_MAX_RETRIES", 2)
+    state = _bundle(reading="The operator's slot fills to 30%.",
+                    figures_used=[Figure(name="fill_rate", value=0.3042)])
+    cmd = insights._check(state)
+    assert cmd.goto == "read"
+    assert "you" in cmd.update["feedback"]
+
+
+def test_a_reading_written_to_her_goes_on_to_the_grounder():
+    state = _bundle(reading="Your slot fills to 30%.",
+                    figures_used=[Figure(name="fill_rate", value=0.3042)])
+    assert insights._check(state).goto == "ground"
+
+
 def test_a_plain_reading_goes_on_to_the_grounder():
     state = _bundle(reading="The slot fills to 30%.",
                     figures_used=[Figure(name="fill_rate", value=0.3042)])

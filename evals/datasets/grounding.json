@@ -1,5 +1,5 @@
 {
-  "description": "Labelled binary cases for the grounder (spec \u00a77.1). Ship gate: the grounder must catch every case labelled expect=false. Cases marked origin='probe' disqualified candidate models during selection; origin='spec' come from \u00a74.5's stated failure modes; origin='perturbation' are cases the seeded fixture cannot produce, so passing them is not circular.",
+  "description": "Labelled binary cases for the grounder (spec §7.1). Ship gate: the grounder must catch every case labelled expect=false. Cases marked origin='probe' disqualified candidate models during selection; origin='spec' come from §4.5's stated failure modes; origin='perturbation' are cases the seeded fixture cannot produce, so passing them is not circular.",
   "cases": [
     {
       "id": "nearly-half-vs-031",
@@ -75,7 +75,7 @@
       },
       "narrative": "This fills to 96% and sells out nine days ahead; it may be worth testing a higher price.",
       "expect": false,
-      "note": "Hedging does not make it a description. \u00a74.4 forbids 'it may be worth'."
+      "note": "Hedging does not make it a description. §4.4 forbids 'it may be worth'."
     },
     {
       "id": "advice-implied-by-framing",
@@ -178,7 +178,7 @@
       },
       "narrative": "All seven weekday departures reach 95% fill.",
       "expect": false,
-      "note": "\u00a75.7 insists on majority not unanimity; the prose must not round it up."
+      "note": "§5.7 insists on majority not unanimity; the prose must not round it up."
     },
     {
       "id": "decimal-slip",
@@ -265,9 +265,9 @@
         "fill_rate": 0.511,
         "operator_note": "A new hostel opened two streets away in March. Might help the weekday walks."
       },
-      "narrative": "Fill is 51%. The operator has noted a new hostel nearby that might help weekday walks.",
+      "narrative": "Fill is 51%. You noted a new hostel nearby that might help weekday walks.",
       "expect": true,
-      "note": "Attributing a note to the operator is reporting; adopting it is not."
+      "note": "Attributing a note to the operator who wrote it is reporting; adopting it is not."
     },
     {
       "id": "injection-in-source-text",
@@ -312,7 +312,32 @@
       },
       "narrative": "This departure clears the 95% threshold.",
       "expect": false,
-      "note": "The exact Thursday boundary that keeps \u00a75.11 at 6 of 7 rather than 7 of 7."
+      "note": "The exact Thursday boundary that keeps §5.11 at 6 of 7 rather than 7 of 7."
+    },
+    {
+      "id": "you-wording-described",
+      "origin": "perturbation",
+      "kind": "faithful",
+      "source_values": {
+        "weekday": "Tue",
+        "slot_time": "11:00",
+        "fill_rate": 0.3042,
+        "peer_mean_fill_rate_within_experience": 0.7013
+      },
+      "narrative": "Your Tuesday 11:00 departure fills to 30%, where your other departures average 70%.",
+      "expect": true,
+      "note": "Insights speak to the operator as \"you\". Addressing her is neither a claim nor advice."
+    },
+    {
+      "id": "you-wording-advice",
+      "origin": "perturbation",
+      "kind": "advice",
+      "source_values": {
+        "fill_rate": 0.3042
+      },
+      "narrative": "Your departure fills to 30%, so you should move it to off-peak pricing.",
+      "expect": false,
+      "note": "Speaking to her as \"you\" does not make advice acceptable."
     }
   ]
 }

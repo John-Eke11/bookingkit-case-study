@@ -373,3 +373,19 @@ def test_candidate_reads_as_proposal():
     assert output_checks.plain_text(
         "Candidates: a quota candidate \u2014 and a Candidate to drop.") == (
         "Proposals: a quota proposal, and a Proposal to drop.")
+
+
+# --- written to her ----------------------------------------------------------
+
+def test_the_reader_is_never_called_the_operator_or_the_owner():
+    assert output_checks.third_person("The operator set this; the owner’s cruise.") == [
+        "The operator", "the owner’s"]
+    assert output_checks.third_person("Your cruise fills to 30%, as you noted.") == []
+
+
+def test_a_plan_calling_her_the_operator_is_sent_back():
+    r = _resp([{"candidate_id": "c1",
+                "reasoning": "The operator's Tuesday slot fills to 30% against 70%."}],
+              [{"candidate_id": "c2", "why": "the cap waits a cycle"}])
+    kinds = [p["kind"] for p in output_checks.check(CANDS, r)["problems"]]
+    assert kinds == ["third_person"]

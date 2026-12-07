@@ -54,7 +54,7 @@
             "selected": [
               {
                 "candidate_id": "q1",
-                "reasoning": "The Tuesday 11:00 slot fills to 30.42% against a peer mean of 70.13%; off-peak pricing at EUR 19 addresses it."
+                "reasoning": "Your Tuesday 11:00 slot fills to 30.42% against a peer mean of 70.13%; off-peak pricing at EUR 19 addresses it."
               }
             ],
             "dropped": []
@@ -234,7 +234,7 @@
               },
               {
                 "candidate_id": "a2",
-                "reasoning": "The Tuesday 11:00 slot fills to 30.42% against a 70.13% peer mean, so it moves to off-peak."
+                "reasoning": "Your Tuesday 11:00 slot fills to 30.42% against a 70.13% peer mean, so it moves to off-peak."
               }
             ],
             "dropped": []
@@ -289,7 +289,7 @@
             "selected": [
               {
                 "candidate_id": "q1",
-                "reasoning": "The Tuesday 11:00 slot fills to 30.42% against a peer mean of 70.13%; off-peak pricing at EUR 19 will fill this slot and recover the revenue it has been losing."
+                "reasoning": "Your Tuesday 11:00 slot fills to 30.42% against a peer mean of 70.13%; off-peak pricing at EUR 19 will fill this slot and recover the revenue it has been losing."
               }
             ],
             "dropped": []
@@ -344,7 +344,7 @@
             "selected": [
               {
                 "candidate_id": "q1",
-                "reasoning": "The Tuesday 11:00 slot fills to 30.42% against a peer mean of 70.13%. Off-peak pricing at EUR 19 is expected to draw more bookings to it, though by how many is not known."
+                "reasoning": "Your Tuesday 11:00 slot fills to 30.42% against a peer mean of 70.13%. Off-peak pricing at EUR 19 is expected to draw more bookings to it, though by how many is not known."
               }
             ],
             "dropped": []

@@ -24,6 +24,9 @@ What does NOT fail:
   `n_bookings` is "bookings", and `fill_rate` is how full the departure is ("fills to
   30%" means a fill rate of 0.30, not a sold-out departure). Weekdays may be written in
   full ("Tue" is "Tuesday"). Check the value against the field it describes.
+- **Speaking to the operator as "you".** The narrative addresses her directly: "your
+  departure", "your other departures", "you noted". That is who it is written for, not a
+  claim and not a recommendation. Telling her what to do still fails, as above.
 - **Expressing a supplied ratio as a percentage, rounded to the nearest whole number.**
   0.9602 as "96%" and 0.8741 as "87%" are the same figures in different units, not new
   ones. Rounding that changes the claim does fail: 0.9444 is not "95%".

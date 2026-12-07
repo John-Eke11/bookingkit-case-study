@@ -118,6 +118,11 @@ def _check(state: InsightState) -> Command:
         reason = (f"The reading uses field names the operator does not know: "
                   f"{', '.join(names)}. Say what each one means in plain words.")
         return _retry_or_stop(state, feedback=reason, reasoning=reason)
+    third = output_checks.third_person(state.get("reading"))
+    if third:
+        reason = (f"The reading calls the reader {', '.join(third)}. Write to her as "
+                  f"\"you\" and \"your\".")
+        return _retry_or_stop(state, feedback=reason, reasoning=reason)
     return Command(goto="ground")
 
 
