@@ -16,7 +16,9 @@ def _assert_owned(rows: list[dict], date_ids: list[str], experience_id: str) -> 
     found = {str(r["id"]) for r in rows}
     missing = sorted(set(map(str, date_ids)) - found)
     if missing:
-        raise StalePlan(f"these dates no longer exist: {missing}")
+        n = len(missing)
+        raise StalePlan(f"{n} appointment{'s' if n > 1 else ''} in this proposal "
+                        f"{'were' if n > 1 else 'was'} deleted since this plan was made")
     foreign = sorted({str(r["id"]) for r in rows
                       if str(r["experience_id"]) != str(experience_id)})
     if foreign:

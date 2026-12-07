@@ -6,7 +6,8 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from api import apply, dashboard, experiences, goals, history, manage, ops, plan, profile
+from api import (apply, dashboard, experiences, goals, history, manage, ops, plan, profile,
+                 schedule)
 from core import config, db
 from core.errors import GuardrailRejection, OutOfRange, RateLimited, StalePlan
 
@@ -67,6 +68,7 @@ app.include_router(apply.router)
 app.include_router(ops.router)
 app.include_router(profile.router)
 app.include_router(manage.router)
+app.include_router(schedule.router)
 
 
 @app.get("/health")

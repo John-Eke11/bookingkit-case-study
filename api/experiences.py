@@ -138,8 +138,9 @@ def _changes_by_date(experience_id: str, date_ids: list,
                         "from": kinds.get((before.get("price_list_id") or {}).get(d)),
                         "to": kinds.get(to)})
         elif r["action"] == "set_quota":
+            had = before.get("seats") or was
             seats = [{"channel": names.get(str(a["channel_id"])),
-                      "from": was.get(str(a["channel_id"]), 0), "to": a["quota_seats"]}
+                      "from": had.get(str(a["channel_id"]), 0), "to": a["quota_seats"]}
                      for a in after.get("allocations") or []]
             for d in after.get("date_ids") or []:
                 if d in wanted:

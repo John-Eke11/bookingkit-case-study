@@ -25,6 +25,7 @@ api/                        HTTP endpoints, one file per screen
   apply.py                  approve, apply and undo changes
   profile.py                the business's details, channels and season bands
   manage.py                 an experience's details, prices and seats per channel
+  schedule.py               appointment series and single appointments
   ops.py                    operating metrics
 
 metrics/
@@ -235,6 +236,35 @@ PATCH /api/experiences/manage   edit details, prices and seats per channel
   that assumed the old prices or seats is refused when applied.
 - Timezone, floor price, maximum move and caution are not edited here: the first is fixed,
   the rest are in the experience settings.
+
+## Appointments
+
+```
+GET    /api/experiences/series     an experience's appointment series, described in words
+POST   /api/experiences/series     add a series: once, daily, chosen weekdays, every other
+                                   week, or the nth weekday of the month; end date optional
+PATCH  /api/series/{id}            change a series from a date on
+DELETE /api/series/{id}?from_date  delete a series from a date on
+PATCH  /api/appointments/{id}      change one appointment's price list, start time or seats
+DELETE /api/appointments/{id}      delete one appointment
+```
+
+- Only future appointments in 2027 can be added, changed or deleted. Appointments are
+  created for June to August, the months plans cover, and only in operating months.
+- A series edited from a date ends the day before and a new one takes over, so earlier
+  appointments keep the old pattern.
+- One appointment per experience and time: a series over existing appointments takes them
+  over instead of adding copies.
+- Booked appointments are never deleted or moved. Deleting removes the unbooked ones and
+  says how many booked ones stay.
+- New appointments get the season's price list and the experience's capacity, and sell
+  through its standing seats.
+- A weekday and time with no appointments last year has no bookings to compare with, so
+  plans don't propose changes for it, and the response says so.
+- Deleting appointments on an experience sold through GetYourGuide notes that GetYourGuide
+  may keep showing them for a while.
+- Changes to one appointment are logged as hers and show on the calendar as "changed by
+  you". A saved proposal for a deleted appointment is refused when applied.
 
 ## Approving and applying changes
 
