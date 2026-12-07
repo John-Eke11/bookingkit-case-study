@@ -200,3 +200,9 @@ def test_a_plan_carries_prices_and_each_items_state():
         assert isinstance(e["prices"], dict)
         for item in e["items"]:
             assert {"final_payload", "applied_at", "decision"} <= set(item)
+
+
+def test_deleting_an_unknown_plan_is_named_not_empty(rollback_db):
+    resp = client.delete(f"/api/plans/{NOWHERE}")
+    assert resp.status_code == 404
+    assert error_code(resp) == "plan_not_found"

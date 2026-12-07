@@ -1,11 +1,13 @@
-"""Start a plan run, poll it, and read saved plans."""
+"""Start a plan run, poll it, and read or delete saved plans."""
 from __future__ import annotations
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
 from pydantic import BaseModel
 
+import actions
 from api import experiences
 from core import config, db
+from core.errors import GuardrailRejection, StalePlan
 from metrics import sales
 from rules import candidates
 from storage import plan_runs
@@ -124,6 +126,44 @@ def plans() -> dict:
         db.VENDOR,
     )
     return {"plans": rows}
+
+
+@router.delete("/plans/{plan_id}")
+def delete_plan(plan_id: str) -> dict:
+    """Undo the plan's applied changes, then erase the plan, its run, and its audit log
+    entries."""
+    with db.advisory_lock("apply_plan", plan_id):
+        if not db.query_one("select 1 from spreeblick.plans where id = %(id)s::uuid",
+                            {"id": plan_id}):
+            raise HTTPException(404, {"error": "plan_not_found"})
+
+        live = db.query(
+            """select al.id from spreeblick.audit_log al
+                 join spreeblick.plan_items pi on pi.id = al.plan_item_id
+                where pi.plan_id = %(id)s::uuid and al.action <> 'revert'
+                  and al.reverted_at is null""", {"id": plan_id})
+        undone, failed = 0, []
+        for row in live:
+            try:
+                actions.revert_action(str(row["id"]), "plan deleted")
+                undone += 1
+            except (GuardrailRejection, StalePlan) as e:
+                failed.append({"audit_log_id": str(row["id"]), "reason": e.code,
+                               "detail": str(e)})
+        if failed:
+            raise HTTPException(409, {
+                "error": "undo_failed", "undone": undone, "failed": failed,
+                "detail": "some applied changes could not be undone, so the plan was kept"})
+
+        with db.transaction() as write:
+            params = {"id": plan_id}
+            write("""delete from spreeblick.audit_log where plan_item_id in
+                       (select id from spreeblick.plan_items where plan_id = %(id)s::uuid)""",
+                  params)
+            write("delete from spreeblick.plan_runs where plan_id = %(id)s::uuid", params)
+            # Items and insights go with the plan.
+            write("delete from spreeblick.plans where id = %(id)s::uuid", params)
+    return {"plan_id": plan_id, "deleted": True, "undone": undone}
 
 
 @router.get("/plan")

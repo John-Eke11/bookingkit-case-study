@@ -326,3 +326,32 @@ def test_an_undone_item_can_be_applied_again(rollback_db):
     pending = apply_api._pending_items(str(item["plan_id"]), [str(item["id"])])
 
     assert [str(r["id"]) for r in pending] == [str(item["id"])]
+
+
+def test_deleting_a_plan_undoes_its_changes_and_erases_it(rollback_db):
+    from fastapi.testclient import TestClient
+
+    from main import app
+
+    client = TestClient(app)
+    item = _item("assign_price_list")
+    ids = item["payload"]["date_ids"]
+    plan_id = str(db.query_one("select plan_id from spreeblick.plan_items where id = %(i)s::uuid",
+                               {"i": item["id"]})["plan_id"])
+    before = _dates(ids)
+    _apply(item)
+    assert _dates(ids) != before
+
+    resp = client.delete(f"/api/plans/{plan_id}")
+
+    assert resp.status_code == 200 and resp.json()["undone"] >= 1
+    assert _dates(ids) == before
+    assert plan_id not in {p["plan_id"] for p in client.get("/api/plans").json()["plans"]}
+    assert client.get("/api/plan", params={"plan_id": plan_id}).status_code == 404
+    assert client.delete(f"/api/plans/{plan_id}").status_code == 404
+    for table, column in (("plans", "id"), ("plan_items", "plan_id"),
+                          ("plan_insights", "plan_id"), ("plan_runs", "plan_id")):
+        assert not db.query(f"select 1 from spreeblick.{table} where {column} = %(p)s::uuid",
+                            {"p": plan_id}), f"{table} still has rows"
+    assert not db.query("select 1 from spreeblick.audit_log where plan_item_id = %(i)s::uuid",
+                        {"i": item["id"]})

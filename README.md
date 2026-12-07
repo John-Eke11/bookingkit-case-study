@@ -198,6 +198,8 @@ Nothing is written until the operator decides.
 
 ```
 GET  /api/plans           every saved plan, with how many proposals are decided and applied
+DELETE /api/plans/{id}    undo the plan's applied changes, then erase it, its run and
+                          its audit log entries
 POST /api/decisions       approve, edit or reject each proposal
 POST /api/apply-plan      apply approved proposals, all or the ones named; each one
                           succeeds or fails on its own
