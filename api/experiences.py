@@ -2,12 +2,11 @@
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from core import db
-from rules import comparable_slots
+from core import config, db
+from rules import caution, comparable_slots, season
 
 router = APIRouter(prefix="/api", tags=["experiences"])
 
-CAUTIONS = {"conservative", "balanced", "aggressive"}
 PRICE_KINDS = {"standard", "off_peak", "peak"}
 BANDS = {"low", "mid", "high"}
 
@@ -18,8 +17,6 @@ THRESHOLD_RANGES = {
     "dependent": {"min_commissioned_share": (0.40, 0.90), "cap_pct": (0.20, 0.80)},
     "unexposed": {"max_fill": (0.40, 0.80)},
 }
-
-DEFAULT_SEASON_MAP = {"low": "off_peak", "mid": "standard", "high": "peak"}
 
 
 def _slots(year: int, month: int, experience_id: str) -> list[dict]:
@@ -62,7 +59,8 @@ def _channels(experience_id: str) -> list[dict]:
 
 @router.get("/experiences/calendar")
 def calendar(experience_id: str = Query(...), month: int = Query(...)) -> dict:
-    db.assert_in_range(2026, month)
+    base_year, plan_year = config.YEARS
+    db.assert_in_range(base_year, month)
     exp = db.query_one(
         "select id, title from spreeblick.experiences where id = %(e)s::uuid",
         {"e": experience_id},
@@ -70,7 +68,7 @@ def calendar(experience_id: str = Query(...), month: int = Query(...)) -> dict:
     if not exp:
         raise HTTPException(404, {"error": "experience_not_found"})
 
-    baseline, planned = _slots(2026, month, experience_id), _slots(2027, month, experience_id)
+    baseline, planned = _slots(base_year, month, experience_id), _slots(plan_year, month, experience_id)
     diff = comparable_slots.changed_since_baseline(baseline, planned)
     prices, channels = _prices(experience_id), _channels(experience_id)
 
@@ -128,7 +126,7 @@ def read_settings(experience_id: str = Query(...)) -> dict:
             "operating_months": e["operating_months"],
         },
         "rules": {
-            "season_map": (s or {}).get("season_map") or DEFAULT_SEASON_MAP,
+            "season_map": (s or {}).get("season_map") or season.DEFAULT_SEASON_MAP,
             "overrides": (s or {}).get("rule_overrides") or {},
             "allowed_ranges": THRESHOLD_RANGES,
         },
@@ -167,8 +165,8 @@ def _validate_overrides(overrides: dict) -> None:
 
 @router.post("/experiences/settings")
 def write_settings(body: SettingsWrite) -> dict:
-    if body.limits and body.limits.caution and body.limits.caution not in CAUTIONS:
-        raise HTTPException(400, {"error": "bad_caution", "allowed": sorted(CAUTIONS)})
+    if body.limits and body.limits.caution and body.limits.caution not in caution.K:
+        raise HTTPException(400, {"error": "bad_caution", "allowed": sorted(caution.K)})
     if body.season_map:
         if set(body.season_map) - BANDS:
             raise HTTPException(400, {"error": "bad_season_band", "allowed": sorted(BANDS)})
@@ -204,7 +202,7 @@ def write_settings(body: SettingsWrite) -> dict:
                      updated_at = now()""",
                 {"e": body.experience_id,
                  "sm": None if body.season_map is None else db.json_dumps(body.season_map),
-                 "dsm": db.json_dumps(DEFAULT_SEASON_MAP),
+                 "dsm": db.json_dumps(season.DEFAULT_SEASON_MAP),
                  "ro": None if body.rule_overrides is None else db.json_dumps(body.rule_overrides)},
             )
 

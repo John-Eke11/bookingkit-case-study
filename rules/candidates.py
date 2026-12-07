@@ -42,11 +42,12 @@ def build(target_year: int, target_month: int) -> dict:
     caution_by = {e["id"]: e["caution"] for e in exps}
     overrides = _overrides()
 
-    gates, comparable, slot_counts = {}, set(), {}
+    gates, comparable, slot_counts, planned_slots = {}, set(), {}, {}
     for e in exps:
+        planned_slots[e["id"]] = db.query(SLOT_QUERY, {"e": e["id"], "y": target_year, "m": month})
         g = comparable_slots.changed_since_baseline(
             db.query(SLOT_QUERY, {"e": e["id"], "y": base_year, "m": month}),
-            db.query(SLOT_QUERY, {"e": e["id"], "y": target_year, "m": month}),
+            planned_slots[e["id"]],
         )
         gates[e["id"]] = g
         comparable |= set(g["matched"])
@@ -58,7 +59,7 @@ def build(target_year: int, target_month: int) -> dict:
 
     # Layer 2 -> Layer 3 -> rollup
     fired = performance.evaluate(slots, comparable, caution_by, channels_by, overrides)
-    kept, superseded = precedence.select(fired)
+    kept, _ = precedence.select(fired)
     rolled = rollup.promote(kept, slot_counts)
 
     # Layer 1: season baseline per experience
@@ -69,7 +70,7 @@ def build(target_year: int, target_month: int) -> dict:
         current = season.current_kind(e["id"], target_year, month)
         if not baseline or not current or baseline["target_kind"] == current:
             continue
-        uncovered = [s for s in db.query(SLOT_QUERY, {"e": e["id"], "y": target_year, "m": month})
+        uncovered = [s for s in planned_slots[e["id"]]
                      if (e["id"], s["weekday"], s["slot_time"]) not in covered]
         if not uncovered:
             continue
@@ -108,9 +109,6 @@ def build(target_year: int, target_month: int) -> dict:
         "gates": gates,
         "slots": slots,
         "experience_metrics": exp_metrics,
-        "findings": rolled,
-        "superseded": superseded,
         "candidates": candidates,
         "guardrail_rejections": rejections,
-        "slot_counts": slot_counts,
     }

@@ -53,24 +53,3 @@ API_ERRORS = (
 
 # A response that does not fit the schema.
 PARSE_ERRORS = (ValidationError, ValueError)
-
-MODEL_ERRORS = API_ERRORS + PARSE_ERRORS
-
-
-def is_throttling(exc: Exception) -> bool:
-    if isinstance(exc, botocore.exceptions.ClientError):
-        return exc.response.get("Error", {}).get("Code") in (
-            "ThrottlingException", "TooManyRequestsException",
-        )
-    return False
-
-
-GENERIC_ERROR_MESSAGE = "Something went wrong. Please try again in a moment."
-THROTTLED_MESSAGE = (
-    "The model is rate limited right now. This is a quota ceiling, not a transient "
-    "failure, so retrying immediately will not help."
-)
-
-
-def message_for(exc: Exception) -> str:
-    return THROTTLED_MESSAGE if is_throttling(exc) else GENERIC_ERROR_MESSAGE

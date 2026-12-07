@@ -10,6 +10,16 @@ WEEKDAYS = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"}
 STATUSES = {"confirmed", "cancelled", "no_show", "completed"}
 
 
+# Booking filters shared by the page and the count.
+_FILTER = """where extract(year  from h.local_date) = %(year)s
+           and extract(month from h.local_date) = %(month)s
+           and (%(e)s::uuid is null or h.experience_id = %(e)s::uuid)
+           and (%(c)s::uuid is null or b.channel_id    = %(c)s::uuid)
+           and (%(wd)s::text is null or h.weekday      = %(wd)s)
+           and (%(st)s::text is null or h.slot_time    = %(st)s)
+           and (%(s)s::text  is null or b.status       = %(s)s)"""
+
+
 @router.get("/history")
 def history(
     year: int = Query(...),
@@ -37,7 +47,7 @@ def history(
     }
 
     rows = db.query(
-        """
+        f"""
         select b.id                                      as booking_id,
                b.created_at,
                h.local_date, h.weekday, h.slot_time,
@@ -54,13 +64,7 @@ def history(
           from spreeblick.bookings b
           join spreeblick.history  h on h.date_id = b.date_id
           join spreeblick.channels c on c.id      = b.channel_id
-         where extract(year  from h.local_date) = %(year)s
-           and extract(month from h.local_date) = %(month)s
-           and (%(e)s::uuid is null or h.experience_id = %(e)s::uuid)
-           and (%(c)s::uuid is null or b.channel_id    = %(c)s::uuid)
-           and (%(wd)s::text is null or h.weekday      = %(wd)s)
-           and (%(st)s::text is null or h.slot_time    = %(st)s)
-           and (%(s)s::text  is null or b.status       = %(s)s)
+         {_FILTER}
          order by b.created_at desc
          limit %(limit)s offset %(offset)s
         """,
@@ -72,17 +76,11 @@ def history(
         total = rows[0]["total"]
     else:
         total = db.query_one(
-            """
+            f"""
             select count(*)::int as total
               from spreeblick.bookings b
               join spreeblick.history  h on h.date_id = b.date_id
-             where extract(year  from h.local_date) = %(year)s
-               and extract(month from h.local_date) = %(month)s
-               and (%(e)s::uuid is null or h.experience_id = %(e)s::uuid)
-               and (%(c)s::uuid is null or b.channel_id    = %(c)s::uuid)
-               and (%(wd)s::text is null or h.weekday      = %(wd)s)
-               and (%(st)s::text is null or h.slot_time    = %(st)s)
-               and (%(s)s::text  is null or b.status       = %(s)s)
+             {_FILTER}
             """,
             params,
         )["total"]

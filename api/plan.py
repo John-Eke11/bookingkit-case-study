@@ -101,14 +101,11 @@ def plan(plan_id: str = Query(...)) -> dict:
     ) or {}
 
     by_exp: dict = {}
-    for i in items:
-        by_exp.setdefault(i["title"], {"experience_id": i["experience_id"],
-                                       "title": i["title"], "items": [], "insights": []})
-        by_exp[i["title"]]["items"].append(i)
-    for i in insights_rows:
-        by_exp.setdefault(i["title"], {"experience_id": i["experience_id"],
-                                       "title": i["title"], "items": [], "insights": []})
-        by_exp[i["title"]]["insights"].append(i)
+    for key, rows in (("items", items), ("insights", insights_rows)):
+        for i in rows:
+            by_exp.setdefault(i["title"], {"experience_id": i["experience_id"],
+                                           "title": i["title"], "items": [], "insights": []})
+            by_exp[i["title"]][key].append(i)
 
     return {**head,
             "review": {"status": run.get("review_status"),

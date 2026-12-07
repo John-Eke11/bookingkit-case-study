@@ -2,8 +2,6 @@
 from core import db
 from rules import caution as caution_mod
 
-CODES = ("quiet", "dependent", "underpriced", "unexposed")
-
 
 def thresholds(code: str) -> dict:
     row = db.query_one(
@@ -14,10 +12,17 @@ def thresholds(code: str) -> dict:
     return dict(row["thresholds"])
 
 
-def _effective(code: str, caution: str, overrides: dict | None) -> dict:
-    t = thresholds(code)
+def _all_thresholds() -> dict[str, dict]:
+    return {r["code"]: dict(r["thresholds"])
+            for r in db.query("select code, thresholds from spreeblick.rules")}
+
+
+def _effective(stored: dict[str, dict], code: str, caution: str,
+               overrides: dict | None) -> dict:
+    if code not in stored:
+        raise ValueError(f"no rules row for {code!r}")
     # Apply operator overrides, then caution.
-    t |= (overrides or {}).get(code, {}).get("thresholds", {})
+    t = stored[code] | (overrides or {}).get(code, {}).get("thresholds", {})
     return caution_mod.apply(t, caution)
 
 
@@ -91,6 +96,8 @@ def evaluate(slots: list[dict], comparable: set[tuple[str, str]],
              overrides_by_experience: dict[str, dict] | None = None) -> list[dict]:
     """Candidates for every comparable slot."""
     overrides_by_experience = overrides_by_experience or {}
+    stored = _all_thresholds()
+    effective: dict[str, dict] = {}
     out = []
 
     for s in slots:
@@ -103,11 +110,16 @@ def evaluate(slots: list[dict], comparable: set[tuple[str, str]],
         overrides = overrides_by_experience.get(eid)
         channels = channel_count_by_experience.get(eid, 0)
 
+        if eid not in effective:
+            effective[eid] = {code: _effective(stored, code, caution, overrides)
+                              for code in ("quiet", "dependent", "underpriced", "unexposed")}
+        t = effective[eid]
+
         fired = {
-            "quiet": _quiet(s, _effective("quiet", caution, overrides)),
-            "dependent": _dependent(s, _effective("dependent", caution, overrides)),
-            "underpriced": _underpriced(s, _effective("underpriced", caution, overrides)),
-            "unexposed": _unexposed(s, _effective("unexposed", caution, overrides), channels),
+            "quiet": _quiet(s, t["quiet"]),
+            "dependent": _dependent(s, t["dependent"]),
+            "underpriced": _underpriced(s, t["underpriced"]),
+            "unexposed": _unexposed(s, t["unexposed"], channels),
         }
         for code, hit in fired.items():
             if hit:

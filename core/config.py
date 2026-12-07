@@ -17,12 +17,8 @@ if not DATABASE_URL:
 # The vendor this service serves.
 VENDOR_ID = os.getenv("SPREEBLICK_VENDOR_ID", "00000000-0000-0000-0000-000000000001")
 
-SCHEMA = "spreeblick"
-
 # --- Bedrock ------------------------------------------------------------
 AWS_REGION = os.getenv("AWS_REGION", "us-east-1")
-AWS_ACCESS_KEY_ID = os.getenv("AWS_ACCESS_KEY_ID")
-AWS_SECRET_ACCESS_KEY = os.getenv("AWS_SECRET_ACCESS_KEY")
 
 MODEL_READER = os.getenv("BEDROCK_MODEL_READER", "qwen.qwen3-32b-v1:0")
 MODEL_GROUNDER = os.getenv("BEDROCK_MODEL_GROUNDER", "zai.glm-5")
@@ -56,7 +52,6 @@ def _non_negative_int(name: str, default: str) -> int:
 
 
 VERIFIER_MAX_RETRIES = _non_negative_int("SPREEBLICK_VERIFIER_MAX_RETRIES", "2")
-CONTENT_SUFFICIENCY_MAX_RETRIES = _non_negative_int("SPREEBLICK_SUFFICIENCY_MAX_RETRIES", "1")
 MAX_RETRIES_PER_PLAN = _non_negative_int("SPREEBLICK_MAX_RETRIES_PER_PLAN", "8")
 MAX_REVIEW_ROUNDS = _non_negative_int("SPREEBLICK_MAX_REVIEW_ROUNDS", "1")
 PLAN_RUN_STALE_MINUTES = _non_negative_int("SPREEBLICK_PLAN_RUN_STALE_MINUTES", "10")

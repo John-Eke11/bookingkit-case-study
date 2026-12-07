@@ -1,9 +1,6 @@
 """Layer 0: which slots can be compared between the baseline and planned months."""
 from typing import Iterable
 
-MATCH_ON = ("weekday", "slot_time")
-
-
 def _keys(rows: Iterable[dict]) -> set[tuple[str, str]]:
     return {(r["weekday"], r["slot_time"]) for r in rows}
 
@@ -23,10 +20,5 @@ def changed_since_baseline(baseline: list[dict], planned: list[dict]) -> dict:
         "added": [{"weekday": w, "slot_time": t} for w, t in added],
         "dropped": [{"weekday": w, "slot_time": t} for w, t in dropped],
         "status_by_slot": status,
-        "differs": bool(added or dropped),
     }
 
-
-def comparable_slots(baseline: list[dict], planned: list[dict]) -> set[tuple[str, str]]:
-    """Slots in both months."""
-    return _keys(baseline) & _keys(planned)

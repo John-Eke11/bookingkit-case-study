@@ -44,8 +44,8 @@ def baseline_for(experience_id: str, month: int) -> dict | None:
     return {"band": band, "target_kind": kind}
 
 
-def current_kind(experience_id: str, year: int, month: int) -> str | None:
-    """The price list the planned month currently uses."""
+def price_lists(experience_id: str, year: int, month: int) -> list[str]:
+    """The price lists an experience's slots use in one month."""
     rows = db.query(
         """select distinct price_list from spreeblick.history
             where experience_id = %(e)s::uuid
@@ -53,5 +53,10 @@ def current_kind(experience_id: str, year: int, month: int) -> str | None:
               and extract(month from local_date) = %(m)s""",
         {"e": experience_id, "y": year, "m": month},
     )
-    kinds = {r["price_list"] for r in rows}
-    return kinds.pop() if len(kinds) == 1 else None
+    return sorted(r["price_list"] for r in rows)
+
+
+def current_kind(experience_id: str, year: int, month: int) -> str | None:
+    """The price list the planned month currently uses."""
+    kinds = price_lists(experience_id, year, month)
+    return kinds[0] if len(kinds) == 1 else None

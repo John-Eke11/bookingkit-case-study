@@ -73,11 +73,15 @@ def query_one(sql: str, params: dict | None = None) -> dict | None:
     return rows[0] if rows else None
 
 
+def _write(cur, sql: str, params: dict | None) -> list[dict]:
+    cur.execute(sql, params or {})
+    return [jsonable(r) for r in cur.fetchall()] if cur.description else []
+
+
 def execute(sql: str, params: dict | None = None) -> list[dict]:
     """One writing statement; returns RETURNING rows."""
     with _ensure_open().connection() as conn, conn.cursor() as cur:
-        cur.execute(sql, params or {})
-        return [jsonable(r) for r in cur.fetchall()] if cur.description else []
+        return _write(cur, sql, params)
 
 
 @contextmanager
@@ -85,8 +89,7 @@ def transaction():
     """A transaction for several writes."""
     with _ensure_open().connection() as conn, conn.cursor() as cur:
         def write(sql: str, params: dict | None = None) -> list[dict]:
-            cur.execute(sql, params or {})
-            return [jsonable(r) for r in cur.fetchall()] if cur.description else []
+            return _write(cur, sql, params)
 
         yield write
 

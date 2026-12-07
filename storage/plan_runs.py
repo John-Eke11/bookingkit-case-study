@@ -3,13 +3,12 @@ from __future__ import annotations
 
 import psycopg
 
+from actions.registry import ACTIONS
 from core import config, db
 from core.errors import RateLimited
 from llm import prompts
 from metrics import sales
-
-# Action types plan_items accepts.
-LEGAL_ACTIONS = {"assign_price_list", "move_time", "set_quota"}
+from rules import candidates, season
 
 # Insight metric to plan_insights.metric.
 METRIC_COLUMN = {
@@ -57,7 +56,7 @@ def start(target_year: int, target_month: int) -> dict:
                      (vendor_id, target_month, baseline_month, versions)
                    values (%(vendor)s::uuid, %(t)s::date, %(b)s::date, %(v)s::jsonb)
                    returning id, status, target_month, baseline_month, started_at""",
-                {**params, "v": db.json_dumps(_versions())},
+                {**params, "v": db.json_dumps(prompts.versions())},
             )[0]
             return {**row, "already_running": False}
         except psycopg.errors.UniqueViolation:
@@ -88,10 +87,6 @@ def _check_daily_cap() -> None:
                           max(60, row["retry_after"] or 24 * 3600))
 
 
-def _versions() -> dict:
-    return prompts.versions()
-
-
 def fail(run_id: str, error: str) -> None:
     db.execute(
         """update spreeblick.plan_runs
@@ -105,14 +100,7 @@ def _expected_before(candidate: dict, target_year: int, target_month: int) -> di
     """The configuration the item was planned against."""
     eid = candidate["experience_id"]
     if candidate["action_type"] == "assign_price_list":
-        rows = db.query(
-            """select distinct price_list from spreeblick.history
-                where experience_id = %(e)s::uuid
-                  and extract(year from local_date) = %(y)s
-                  and extract(month from local_date) = %(m)s""",
-            {"e": eid, "y": target_year, "m": target_month},
-        )
-        return {"price_lists": sorted(r["price_list"] for r in rows)}
+        return {"price_lists": season.price_lists(eid, target_year, target_month)}
     return {"allocations": db.query(
         """select c.name, ca.quota_seats from spreeblick.channel_allocations ca
              join spreeblick.channels c on c.id = ca.channel_id
@@ -125,10 +113,7 @@ def _date_ids(candidate: dict, target_year: int, target_month: int) -> list[str]
     """The dates an action covers."""
     if candidate.get("level") == "experience" or candidate.get("weekday") in (None, "*"):
         slots = candidate.get("slots") or db.query(
-            """select distinct weekday, slot_time from spreeblick.history
-                where experience_id = %(e)s::uuid
-                  and extract(year from local_date) = %(y)s
-                  and extract(month from local_date) = %(m)s""",
+            candidates.SLOT_QUERY,
             {"e": candidate["experience_id"], "y": target_year, "m": target_month})
     else:
         slots = [{"weekday": candidate["weekday"], "slot_time": candidate["slot_time"]}]
@@ -175,7 +160,7 @@ def finish(run_id: str, plan: dict, insights: list[dict], result: dict,
 
         for _exp, s in selected:
             cand = by_id.get(s["candidate_id"])
-            if cand is None or cand["action_type"] not in LEGAL_ACTIONS:
+            if cand is None or cand["action_type"] not in ACTIONS:
                 continue
             payload = {
                 **cand["payload"],
