@@ -27,3 +27,6 @@ notebooks/
 tests_exercise_files/
 cd14764-aws-agentic-c3-classroom-main/
 udahub_agentic_project/
+
+# Her feedback exported as candidate eval cases
+evals/candidates/

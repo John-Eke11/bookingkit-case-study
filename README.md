@@ -22,7 +22,8 @@ core/                       shared setup
 api/                        HTTP endpoints, one file per screen
   dashboard.py  goals.py  history.py  experiences.py
   plan.py                   start a plan and check on it
-  apply.py                  approve, apply and undo changes
+  apply.py                  apply approved changes and undo them
+  feedback.py               decisions and ratings, kept in order, and the audit log
   profile.py                the business's details, channels and season bands
   manage.py                 an experience's details, prices and seats per channel
   schedule.py               appointment series and single appointments
@@ -70,6 +71,7 @@ evals/                      model tests and the CI gate
 tests/                      unit and database tests, same folders as the code
 scripts/model_changed.sh    decides whether a change needs the eval gate
 scripts/reset_seed.py       puts the account back to its starting data
+scripts/export_feedback.py  writes her edits, rejections and thumbs-downs as eval candidates
 scripts/seed/               the starting data it restores
 ```
 
@@ -162,6 +164,11 @@ Things learned while testing:
 ## Testing
 
 ### Model evals
+
+`python -m scripts.export_feedback` writes her edits, rejections and thumbs-downs, with
+what she judged and why, to `evals/candidates/feedback.json` (not in git). They are
+candidates: someone reads each one and decides what the system should have done before
+it joins an eval set, so one person's preferences don't become the test by themselves.
 
 - `evals/datasets/grounding.json`: 30 labelled insights the grounder must judge correctly.
 - `evals/datasets/reviewer.json`: 8 labelled plans the reviewer must judge correctly.
@@ -289,18 +296,28 @@ GET  /api/plans           every saved plan, with how many proposals are decided 
 DELETE /api/plans/{id}    undo the plan's applied changes, then erase it, its run and
                           its audit log entries
 POST /api/decisions       approve, edit or reject each proposal
+POST /api/insights/rating thumbs up, or thumbs down with a reason, on one piece of analysis
 POST /api/apply-plan      apply approved proposals, all or the ones named; each one
                           succeeds or fails on its own
 POST /api/revert-action   undo a change (future dates only)
-GET  /api/audit-log       every change made
+GET  /api/audit-log       her decisions, ratings and every change made, newest first;
+                          filter by experience, plan, or group (decisions, ratings, changes)
 ```
+
+- Every decision that changes something is kept, in order, so an item shows each edit and
+  its reason. Deciding the same thing again records nothing.
+- An approval needs no reason. An edit or rejection needs one from a fixed list, plus words
+  when the reason is "other". So does a thumbs down.
+- An edit sends only what she changed (another price list, a different cap, fewer seats).
+  The server rebuilds the proposal from it and checks it against the limits when she saves.
+- An applied item can't be decided again until its change is undone.
+- Deleting a plan erases its decisions and ratings with it.
 
 - Every change is checked against the limits again when it's applied, including edits.
 - If the setup changed since the plan was made, that proposal is refused: a different
   price list on its dates, different prices on the lists involved, or different channel
   seats on the experience.
 - Each change and its audit log entry are saved together.
-- A rejection needs a reason from a fixed list, so reasons can be counted per rule.
 - Undo only touches future dates. Bookings already made stay as they are. An undone
   change can be applied again.
 - Undo only restores what is still as the change left it. Anything edited since stays,

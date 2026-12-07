@@ -180,6 +180,12 @@ def plan(plan_id: str = Query(...)) -> dict:
         """select pi.id as plan_item_id, pi.experience_id, e.title, pi.rule_code,
                   pi.action_type, pi.proposed_payload, pi.final_payload, pi.reasoning,
                   pi.decision, pi.reason_code, pi.reason_text,
+                  (select coalesce(json_agg(json_build_object(
+                            'kind', f.kind, 'reason_code', f.reason_code,
+                            'reason_text', f.reason_text, 'payload_before', f.payload_before,
+                            'payload_after', f.payload_after, 'at', f.created_at)
+                            order by f.created_at), '[]'::json)
+                     from spreeblick.feedback f where f.plan_item_id = pi.id) as history,
                   (select max(al.applied_at) from spreeblick.audit_log al
                     where al.plan_item_id = pi.id and al.action <> 'revert'
                       and al.reverted_at is null) as applied_at
@@ -190,7 +196,13 @@ def plan(plan_id: str = Query(...)) -> dict:
         {"id": plan_id},
     )
     insights_rows = db.query(
-        """select pin.experience_id, e.title, pin.metric,
+        """select pin.id as plan_insight_id, pin.thumbs,
+                  (select json_build_object('reason_code', f.reason_code,
+                                            'reason_text', f.reason_text)
+                     from spreeblick.feedback f
+                    where f.plan_insight_id = pin.id and f.kind = 'thumbs_down'
+                    order by f.created_at desc limit 1) as thumbs_down_reason,
+                  pin.experience_id, e.title, pin.metric,
                   pin.values->>'_metric' as insight_metric, pin.values, pin.narrative,
                   pin.grounding_status
              from spreeblick.plan_insights pin

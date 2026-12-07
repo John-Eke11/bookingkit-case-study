@@ -4,7 +4,7 @@ from fastapi import HTTPException
 
 import actions
 from actions import base, quota, revert
-from api import apply as apply_api
+from api import feedback as apply_api
 from core import db
 from core.errors import GuardrailRejection, StalePlan
 
@@ -41,10 +41,19 @@ def test_a_reason_code_outside_the_fixed_list_is_refused():
     assert e.value.detail["error"] == "bad_reason_code"
 
 
-def test_an_edit_without_a_payload_is_refused():
+def test_an_edit_without_changes_is_refused():
     with pytest.raises(HTTPException) as e:
-        apply_api._validate(_decision(decision="edit"))
-    assert e.value.detail["error"] == "payload_required"
+        apply_api._validate(_decision(decision="edit", reason_code="price_too_high"))
+    assert e.value.detail["error"] == "changes_required"
+
+
+def test_an_edit_needs_a_reason_and_other_needs_words():
+    with pytest.raises(HTTPException) as e:
+        apply_api._validate(_decision(decision="edit", changes={"target_kind": "standard"}))
+    assert e.value.detail["error"] == "reason_required"
+    with pytest.raises(HTTPException) as e:
+        apply_api._validate(_decision(decision="reject", reason_code="other", reason_text=" "))
+    assert e.value.detail["error"] == "reason_text_required"
 
 
 def test_an_unknown_decision_verb_is_refused():
