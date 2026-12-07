@@ -62,8 +62,15 @@ class MoveTime(Action):
             raise GuardrailRejection(
                 "not_revertible",
                 "this move predates logging which departure it moved; revert it by hand")
+        moved_to = (row["payload_after"] or {}).get("start_at")
         future = _future_ids(write, [date_id])
+        restored = 0
         for d in future:
-            write("""update spreeblick.dates set start_at = %(s)s::timestamptz
-                      where id = %(d)s::uuid""", {"s": before["start_at"], "d": d})
-        return {"dates_restored": len(future), "dates_left_as_is": 1 - len(future)}
+            # Only a departure still at the time this move set; a later edit stays.
+            restored += len(write(
+                """update spreeblick.dates set start_at = %(s)s::timestamptz
+                    where id = %(d)s::uuid
+                      and (%(m)s::timestamptz is null or start_at = %(m)s::timestamptz)
+                    returning id""", {"s": before["start_at"], "d": d, "m": moved_to}))
+        return {"dates_restored": restored, "dates_left_as_is": 1 - len(future),
+                "dates_changed_since": len(future) - restored}

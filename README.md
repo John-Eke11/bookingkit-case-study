@@ -230,11 +230,17 @@ GET  /api/audit-log       every change made
 ```
 
 - Every change is checked against the limits again when it's applied, including edits.
-- If the setup changed since the plan was made, that proposal is refused.
+- If the setup changed since the plan was made, that proposal is refused: a different
+  price list on its dates, different prices on the lists involved, or different channel
+  seats on the experience.
 - Each change and its audit log entry are saved together.
 - A rejection needs a reason from a fixed list, so reasons can be counted per rule.
 - Undo only touches future dates. Bookings already made stay as they are. An undone
   change can be applied again.
+- Undo only restores what is still as the change left it. Anything edited since stays,
+  and the undo reports how much it left alone.
+- The experience calendar shows, for each planned appointment, its seats per channel
+  after any applied change, and every change in effect on it.
 - Plans are saved, so the operator can come back to one later and decide the rest.
 - Each type of change lives in its own file under `actions/`, with its apply and undo side
   by side.

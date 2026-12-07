@@ -374,3 +374,117 @@ def test_deleting_a_plan_undoes_its_changes_and_erases_it(rollback_db):
                             {"p": plan_id}), f"{table} still has rows"
     assert not db.query("select 1 from spreeblick.audit_log where plan_item_id = %(i)s::uuid",
                         {"i": item["id"]})
+
+
+# --- an undo leaves later edits alone; a stale proposal is refused ------------
+
+CITY = "11111111-1111-1111-1111-111111111101"
+
+
+def _june_2027_dates(experience_id: str, n: int) -> list[str]:
+    return [r["date_id"] for r in db.query(
+        """select date_id from spreeblick.history where experience_id = %(e)s::uuid
+            and local_date between '2027-06-01' and '2027-06-30'
+            order by local_date, slot_time limit %(n)s""", {"e": experience_id, "n": n})]
+
+
+def _list_id(experience_id: str, kind: str) -> str:
+    return str(db.query_one(
+        """select id from spreeblick.price_lists
+            where experience_id = %(e)s::uuid and kind = %(k)s""",
+        {"e": experience_id, "k": kind})["id"])
+
+
+def test_undoing_a_price_change_leaves_a_departure_edited_since(rollback_db):
+    dates = _june_2027_dates(CITY, 3)
+    item = {"id": None, "experience_id": CITY, "action_type": "assign_price_list",
+            "rule_code": "underpriced", "target_month": "2027-06-01",
+            "payload": {"target_kind": "peak", "date_ids": dates}}
+    before = _dates(dates)
+    out = _apply(item)
+
+    off_peak = _list_id(CITY, "off_peak")
+    db.execute("update spreeblick.dates set price_list_id = %(p)s::uuid where id = %(d)s::uuid",
+               {"p": off_peak, "d": dates[0]})
+    undone = actions.revert_action(out["audit_log_id"], REASON)
+
+    assert undone["dates_restored"] == 2 and undone["dates_changed_since"] == 1
+    after = _dates(dates)
+    assert str(after[dates[0]][0]) == off_peak
+    assert after[dates[1]] == before[dates[1]] and after[dates[2]] == before[dates[2]]
+
+
+def test_undoing_a_seat_move_leaves_seats_edited_since(rollback_db):
+    from rules import candidates
+    unex = next(c for c in candidates.build(2027, 6)["candidates"]
+                if c["rule_code"] == "unexposed")
+    dates = _june_2027_dates(unex["experience_id"], 2)
+    item = {"id": None, "experience_id": unex["experience_id"], "action_type": "set_quota",
+            "rule_code": "unexposed", "target_month": "2027-06-01",
+            "payload": {**unex["payload"], "date_ids": dates}}
+    out = _apply(item)
+    edited = db.query_one(
+        """select id from spreeblick.channel_allocations
+            where date_id = %(d)s::uuid order by created_at limit 1""", {"d": dates[0]})["id"]
+    db.execute("update spreeblick.channel_allocations set quota_seats = 9 where id = %(i)s::uuid",
+               {"i": edited})
+
+    undone = actions.revert_action(out["audit_log_id"], REASON)
+
+    assert undone["allocations_changed_since"] == 1
+    assert undone["allocations_removed"] == 2 * len(dates) - 1
+    assert db.query_one("select quota_seats from spreeblick.channel_allocations "
+                        "where id = %(i)s::uuid", {"i": edited})["quota_seats"] == 9
+
+
+def test_a_price_proposal_is_stale_once_the_prices_it_assumed_change(rollback_db):
+    from api import apply
+    from rules import season
+    item = {"experience_id": CITY, "payload": {
+        "target_kind": "peak", "date_ids": _june_2027_dates(CITY, 1),
+        "expected_before": {"price_lists": season.price_lists(CITY, 2027, 6),
+                            "prices": season.adult_prices(CITY)}}}
+    assert apply._is_stale(item) is None
+
+    db.execute("""update spreeblick.prices set value = 27 where entry_unit = 'ADULT'
+                   and price_list_id = %(p)s::uuid""", {"p": _list_id(CITY, "peak")})
+    assert "peak EUR 25.00 is now EUR 27.00" in apply._is_stale(item)
+
+
+def test_a_seat_proposal_is_stale_once_the_allocations_it_assumed_change(rollback_db):
+    from api import apply
+    from storage import plan_runs
+    item = {"experience_id": CITY, "payload": {"expected_before": plan_runs._expected_before(
+        {"experience_id": CITY, "action_type": "set_quota"}, 2027, 6)}}
+    assert apply._is_stale(item) is None
+
+    db.execute("""update spreeblick.channel_allocations set quota_seats = quota_seats + 1
+                   where experience_id = %(e)s::uuid and date_id is null""", {"e": CITY})
+    assert "channel seats" in apply._is_stale(item)
+
+
+def test_the_calendar_shows_applied_changes_and_the_seats_they_leave(rollback_db):
+    from api import experiences
+    from rules import candidates
+    unex = next(c for c in candidates.build(2027, 6)["candidates"]
+                if c["rule_code"] == "unexposed")
+    eid = unex["experience_id"]
+    dates = _june_2027_dates(eid, 1)
+    _apply({"id": None, "experience_id": eid, "action_type": "set_quota",
+            "rule_code": "unexposed", "target_month": "2027-06-01",
+            "payload": {**unex["payload"], "date_ids": dates}})
+    _apply({"id": None, "experience_id": eid, "action_type": "assign_price_list",
+            "rule_code": "underpriced", "target_month": "2027-06-01",
+            "payload": {"target_kind": "peak", "date_ids": dates}})
+
+    rows = {str(r["date_id"]): r for r in experiences.calendar(eid, 6)["planned"]}
+    row = rows[dates[0]]
+    assert {c["name"]: (c["quota_seats"], c["changed"]) for c in row["channels"]} == {
+        "Direct website": (11, True), "Berlin hotel desk": (3, True)}
+    whats = {c["what"]: c for c in row["changes"]}
+    assert whats["price_list"]["from"] == "standard" and whats["price_list"]["to"] == "peak"
+    assert {s["channel"]: (s["from"], s["to"]) for s in whats["channel_seats"]["seats"]} == {
+        "Direct website": (14, 11), "Berlin hotel desk": (0, 3)}
+    assert all(c["source"] == "you" for c in row["changes"])   # no plan item behind them
+    other = next(r for d, r in rows.items() if d != dates[0])
+    assert other["changes"] == [] and not any(c["changed"] for c in other["channels"])

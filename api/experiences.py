@@ -68,13 +68,87 @@ def _thresholds(caution_level: str, overrides: dict) -> dict:
 
 def _channels(experience_id: str) -> list[dict]:
     return db.query(
-        """select c.name, ca.quota_seats, c.commission_pct, c.integration_depth
+        """select c.id as channel_id, c.name, ca.quota_seats, c.commission_pct,
+                  c.integration_depth
              from spreeblick.channel_allocations ca
              join spreeblick.channels c on c.id = ca.channel_id
             where ca.experience_id = %(e)s::uuid and ca.date_id is null
             order by c.commission_pct, c.name""",
         {"e": experience_id},
     )
+
+
+def _seats_by_date(date_ids: list, standing: list[dict]) -> dict[str, list[dict]]:
+    """Each appointment's seats per channel: the standing allocation, replaced by the latest
+    change written for that appointment."""
+    if not date_ids:
+        return {}
+    channels = {str(c["id"]): c for c in db.query(
+        """select id, name, commission_pct, integration_depth from spreeblick.channels""")}
+    overlay: dict[str, dict[str, int]] = {}
+    for r in db.query(
+        """select distinct on (date_id, channel_id) date_id, channel_id, quota_seats
+             from spreeblick.channel_allocations
+            where date_id = any(%(d)s::uuid[])
+            order by date_id, channel_id, created_at desc""", {"d": list(date_ids)}):
+        overlay.setdefault(str(r["date_id"]), {})[str(r["channel_id"])] = r["quota_seats"]
+
+    out = {}
+    for d in map(str, date_ids):
+        seats = {str(c["channel_id"]): c["quota_seats"] for c in standing}
+        seats.update(overlay.get(d, {}))
+        out[d] = [{"channel_id": cid, "name": channels[cid]["name"], "quota_seats": q,
+                   "commission_pct": channels[cid]["commission_pct"],
+                   "integration_depth": channels[cid]["integration_depth"],
+                   "changed": cid in overlay.get(d, {})}
+                  for cid, q in sorted(seats.items(),
+                                       key=lambda kv: (float(channels[kv[0]]["commission_pct"]),
+                                                       channels[kv[0]]["name"]))]
+    return out
+
+
+def _changes_by_date(experience_id: str, date_ids: list,
+                     standing: list[dict]) -> dict[str, list[dict]]:
+    """The changes in effect on each appointment: what changed, from what to what, and
+    whether a plan or the operator made it."""
+    wanted = set(map(str, date_ids))
+    kinds = {str(r["id"]): r["kind"] for r in db.query(
+        "select id, kind from spreeblick.price_lists where experience_id = %(e)s::uuid",
+        {"e": experience_id})}
+    names = {str(r["id"]): r["name"] for r in db.query("select id, name from spreeblick.channels")}
+    was = {str(c["channel_id"]): c["quota_seats"] for c in standing}
+    out: dict[str, list[dict]] = {}
+    for r in db.query(
+        """select al.id, al.action, al.payload_before, al.payload_after, al.applied_at,
+                  al.plan_item_id, p.id as plan_id, p.target_month
+             from spreeblick.audit_log al
+             left join spreeblick.plan_items pi on pi.id = al.plan_item_id
+             left join spreeblick.plans p on p.id = pi.plan_id
+            where al.reverted_at is null
+              and al.action in ('assign_price_list', 'set_quota', 'move_time')
+            order by al.applied_at"""):
+        before, after = r["payload_before"] or {}, r["payload_after"] or {}
+        common = {"audit_log_id": r["id"], "source": "plan" if r["plan_item_id"] else "you",
+                  "plan_id": r["plan_id"], "plan_month": r["target_month"],
+                  "applied_at": r["applied_at"]}
+        if r["action"] == "assign_price_list":
+            for d, to in (after.get("price_list_id") or {}).items():
+                if d in wanted:
+                    out.setdefault(d, []).append({**common, "what": "price_list",
+                        "from": kinds.get((before.get("price_list_id") or {}).get(d)),
+                        "to": kinds.get(to)})
+        elif r["action"] == "set_quota":
+            seats = [{"channel": names.get(str(a["channel_id"])),
+                      "from": was.get(str(a["channel_id"]), 0), "to": a["quota_seats"]}
+                     for a in after.get("allocations") or []]
+            for d in after.get("date_ids") or []:
+                if d in wanted:
+                    out.setdefault(d, []).append({**common, "what": "channel_seats",
+                                                  "seats": seats})
+        elif r["action"] == "move_time" and after.get("date_id") in wanted:
+            out.setdefault(after["date_id"], []).append({**common, "what": "start_time",
+                "from": before.get("start_at"), "to": after.get("start_at")})
+    return out
 
 
 @router.get("/experiences/calendar")
@@ -93,6 +167,10 @@ def calendar(experience_id: str = Query(...), month: int = Query(...)) -> dict:
     prices_by_kind = prices().get(str(exp["id"]), {})
     channels = _channels(experience_id)
 
+    planned_ids = [r["date_id"] for r in planned]
+    seats = _seats_by_date(planned_ids, channels)
+    changes = _changes_by_date(experience_id, planned_ids, channels)
+
     def shape(rows, with_actuals: bool) -> list[dict]:
         out = []
         for r in rows:
@@ -109,7 +187,9 @@ def calendar(experience_id: str = Query(...), month: int = Query(...)) -> dict:
                         "net_revenue": r["net_revenue"]}
             else:
                 key = (r["weekday"], r["slot_time"])
-                row |= {"gate_status": diff["status_by_slot"].get(key, "matched")}
+                d = str(r["date_id"])
+                row |= {"gate_status": diff["status_by_slot"].get(key, "matched"),
+                        "channels": seats.get(d, channels), "changes": changes.get(d, [])}
             out.append(row)
         return out
 

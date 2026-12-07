@@ -77,11 +77,20 @@ class SetQuota(Action):
         dates = sorted({r["date_id"] for r in inserted})
         future = set(_future_ids(write, dates))
         ids = [r["id"] for r in inserted if r["date_id"] in future]
+        # Only rows still holding the seats this change wrote; a later edit stays.
+        wrote = {str(a["channel_id"]): a["quota_seats"]
+                 for a in (row["payload_after"] or {}).get("allocations") or []}
+        rows = write("""select id, channel_id, quota_seats from spreeblick.channel_allocations
+                         where id = any(%(i)s::uuid[])""", {"i": ids}) if ids else []
+        unchanged = [str(r["id"]) for r in rows
+                     if not wrote or wrote.get(str(r["channel_id"])) == r["quota_seats"]]
         removed = write(
             """delete from spreeblick.channel_allocations
-                where id = any(%(i)s::uuid[]) returning id""", {"i": ids}) if ids else []
+                where id = any(%(i)s::uuid[]) returning id""",
+            {"i": unchanged}) if unchanged else []
         return {"allocations_removed": len(removed),
-                "dates_left_as_is": len(dates) - len(future)}
+                "dates_left_as_is": len(dates) - len(future),
+                "allocations_changed_since": len(rows) - len(unchanged)}
 
 
 def _assert_destination_active(payload: dict) -> None:

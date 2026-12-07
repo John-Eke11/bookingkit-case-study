@@ -65,8 +65,16 @@ class AssignPriceList(Action):
     @staticmethod
     def undo(write, row: dict) -> dict:
         mapping = (row["payload_before"] or {}).get("price_list_id") or {}
+        set_to = (row["payload_after"] or {}).get("price_list_id") or {}
         future = set(_future_ids(write, list(mapping)))
+        restored = 0
         for date_id in future:
-            write("""update spreeblick.dates set price_list_id = %(p)s::uuid
-                      where id = %(d)s::uuid""", {"p": mapping[date_id], "d": date_id})
-        return {"dates_restored": len(future), "dates_left_as_is": len(mapping) - len(future)}
+            # Only a date still on the list this change set; a later edit stays.
+            restored += len(write(
+                """update spreeblick.dates set price_list_id = %(p)s::uuid
+                    where id = %(d)s::uuid
+                      and (%(a)s::uuid is null or price_list_id = %(a)s::uuid)
+                    returning id""",
+                {"p": mapping[date_id], "d": date_id, "a": set_to.get(date_id)}))
+        return {"dates_restored": restored, "dates_left_as_is": len(mapping) - len(future),
+                "dates_changed_since": len(future) - restored}

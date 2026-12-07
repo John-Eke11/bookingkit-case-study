@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 import actions
 from core import db
 from core.errors import GuardrailRejection, StalePlan
+from rules import season
 
 router = APIRouter(prefix="/api", tags=["apply"])
 
@@ -120,6 +121,23 @@ def _is_stale(item: dict) -> str | None:
         was = sorted(expected["price_lists"])
         if now and was and now != was:
             return f"price lists are now {now}; the plan assumed {was}"
+    if "prices" in expected:
+        now_prices = season.adult_prices(item["experience_id"])
+        kinds = {(item["payload"] or {}).get("target_kind"), *expected.get("price_lists", [])}
+        changed = sorted(k for k in kinds if k and k in expected["prices"]
+                         and float(expected["prices"][k]) != now_prices.get(k))
+        if changed:
+            return "prices changed since this plan was made: " + ", ".join(
+                f"{k.replace('_', '-')} EUR {float(expected['prices'][k]):.2f} is now "
+                f"EUR {now_prices.get(k, 0):.2f}" for k in changed)
+    if "allocations" in expected:
+        now_alloc = db.query(
+            """select c.name, ca.quota_seats from spreeblick.channel_allocations ca
+                 join spreeblick.channels c on c.id = ca.channel_id
+                where ca.experience_id = %(e)s::uuid and ca.date_id is null
+                order by c.name""", {"e": item["experience_id"]})
+        if now_alloc != expected["allocations"]:
+            return "channel seats for this experience changed since this plan was made"
     return None
 
 

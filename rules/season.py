@@ -56,6 +56,15 @@ def price_lists(experience_id: str, year: int, month: int) -> list[str]:
     return sorted(r["price_list"] for r in rows)
 
 
+def adult_prices(experience_id: str) -> dict[str, float]:
+    """The adult price of each of an experience's price lists."""
+    return {r["kind"]: float(r["value"]) for r in db.query(
+        """select pl.kind, p.value from spreeblick.price_lists pl
+             join spreeblick.prices p on p.price_list_id = pl.id
+            where pl.experience_id = %(e)s::uuid and p.entry_unit = 'ADULT'""",
+        {"e": experience_id})}
+
+
 def current_kind(experience_id: str, year: int, month: int) -> str | None:
     """The price list the planned month currently uses."""
     kinds = price_lists(experience_id, year, month)

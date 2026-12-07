@@ -113,7 +113,8 @@ def _expected_before(candidate: dict, target_year: int, target_month: int) -> di
     """The configuration the item was planned against."""
     eid = candidate["experience_id"]
     if candidate["action_type"] == "assign_price_list":
-        return {"price_lists": season.price_lists(eid, target_year, target_month)}
+        return {"price_lists": season.price_lists(eid, target_year, target_month),
+                "prices": season.adult_prices(eid)}
     return {"allocations": db.query(
         """select c.name, ca.quota_seats from spreeblick.channel_allocations ca
              join spreeblick.channels c on c.id = ca.channel_id
