@@ -81,6 +81,25 @@ def test_a_quota_change_reverts_to_the_exact_prior_state(rollback_db):
     assert _allocations(item["experience_id"]) == before
 
 
+def test_an_unexposed_move_writes_both_channels_and_reverts(rollback_db):
+    from rules import candidates
+    unex = next(c for c in candidates.build(2027, 6)["candidates"]
+                if c["rule_code"] == "unexposed")
+    dates = [r["date_id"] for r in db.query(
+        """select date_id from spreeblick.history where experience_id = %(e)s::uuid
+            and local_date between '2027-06-01' and '2027-06-30'""",
+        {"e": unex["experience_id"]})]
+    item = {"id": None, "experience_id": unex["experience_id"], "action_type": "set_quota",
+            "rule_code": "unexposed", "target_month": "2027-06-01",
+            "payload": {**unex["payload"], "date_ids": dates}}
+    before = _allocations(item["experience_id"])
+
+    out = _apply(item)
+    assert out["allocations_written"] == 2 * len(dates)
+    actions.revert_action(out["audit_log_id"], REASON)
+    assert _allocations(item["experience_id"]) == before
+
+
 def test_reverting_a_quota_change_on_dates_that_already_had_one(rollback_db):
     item = _item("set_quota")
     original = _allocations(item["experience_id"])

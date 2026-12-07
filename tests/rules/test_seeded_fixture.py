@@ -281,3 +281,15 @@ def test_days_to_sellout_is_never_negative():
     for month in (6, 7, 8):
         for s in sales.slot_metrics(2026, month):
             assert s["days_to_sellout"] is None or s["days_to_sellout"] >= 0
+
+
+def test_unexposed_on_street_art_moves_three_seats_to_the_hotel_desk():
+    """The built candidate names real channels, so it can be applied."""
+    from rules import candidates
+    unex = [c for c in candidates.build(2027, 6)["candidates"] if c["rule_code"] == "unexposed"]
+    assert len(unex) == 1 and unex[0]["experience_id"] == ART
+    p = unex[0]["payload"]
+    assert (p["from_channel"], p["add_channel"], p["seats"]) == (
+        "Direct website", "Berlin hotel desk", 3)
+    assert [(a["channel"], a["quota_seats"]) for a in p["allocations"]] == [
+        ("Direct website", 11), ("Berlin hotel desk", 3)]

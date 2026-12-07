@@ -110,6 +110,10 @@ Key design choices:
 Each experience has a caution level (conservative, balanced, aggressive) that makes the
 rules stricter or looser. It never loosens a hard limit.
 
+`unexposed` moves 20% of capacity, rounded up, off an experience's only channel onto the
+cheapest channel that is active, fully integrated and not yet used by that experience. If no
+channel qualifies, the finding is listed as blocked rather than proposed.
+
 ## Models
 
 | Role | Model | Calls per plan | Job |

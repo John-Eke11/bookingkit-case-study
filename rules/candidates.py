@@ -6,7 +6,7 @@ import hashlib
 from core import db
 from guardrails import hard_limits
 from metrics import sales
-from rules import comparable_slots, performance, precedence, rollup, season
+from rules import comparable_slots, performance, precedence, reallocation, rollup, season
 
 SLOT_QUERY = """
     select distinct weekday, slot_time from spreeblick.history
@@ -22,7 +22,7 @@ def _candidate_id(*parts: str) -> str:
 
 def _experiences() -> list[dict]:
     return db.query(
-        """select id, title, caution from spreeblick.experiences
+        """select id, title, caution, max_participants from spreeblick.experiences
             where vendor_id = %(vendor)s::uuid order by title""",
         db.VENDOR,
     )
@@ -31,6 +31,21 @@ def _experiences() -> list[dict]:
 def _overrides() -> dict[str, dict]:
     return {r["experience_id"]: r["rule_overrides"] for r in db.query(
         "select experience_id, rule_overrides from spreeblick.experience_settings")}
+
+
+def _channel_setup() -> tuple[dict[str, list[dict]], list[dict]]:
+    """Each experience's standing allocations, and the account's channels."""
+    standing: dict[str, list[dict]] = {}
+    for r in db.query(
+        """select ca.experience_id, ca.channel_id, c.name, ca.quota_seats
+             from spreeblick.channel_allocations ca
+             join spreeblick.channels c on c.id = ca.channel_id
+            where ca.date_id is null"""):
+        standing.setdefault(str(r["experience_id"]), []).append(r)
+    channels = db.query(
+        """select id, name, commission_pct, integration_depth, active
+             from spreeblick.channels where vendor_id = %(vendor)s::uuid""", db.VENDOR)
+    return standing, channels
 
 
 def build(target_year: int, target_month: int) -> dict:
@@ -85,9 +100,25 @@ def build(target_year: int, target_month: int) -> dict:
             "slots": uncovered,
         })
 
+    standing, channels = _channel_setup()
+    capacity = {str(e["id"]): e["max_participants"] for e in exps}
+
     # Guardrails: drop rejected candidates.
     candidates, rejections = [], []
     for c in season_cands + rolled:
+        if c["rule_code"] == "unexposed":
+            eid = str(c["experience_id"])
+            payload = reallocation.unexposed(c["payload"], standing.get(eid, []), channels,
+                                             capacity[eid])
+            if payload is None:
+                rejections.append({
+                    "rule_code": c["rule_code"], "experience": c["experience"],
+                    "rejected_by": "no_channel_to_add",
+                    "explanation": "no active, fully integrated channel is free to take "
+                                   "seats from the one channel this experience sells through",
+                })
+                continue
+            c = {**c, "payload": payload}
         verdict = hard_limits.apply_guardrails(c, month)
         if verdict["ok"]:
             action = verdict["action"]

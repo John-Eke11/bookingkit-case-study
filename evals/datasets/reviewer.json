@@ -117,8 +117,23 @@
           "scope": "experience (2 of 2 slots)",
           "action_type": "set_quota",
           "payload": {
-            "add_channel": "lowest_commission_unallocated",
-            "seats_pct_of_capacity": 20
+            "add_channel": "Berlin hotel desk",
+            "exclude_integration_depth": "partial",
+            "seats_pct_of_capacity": 20,
+            "from_channel": "Direct website",
+            "seats": 3,
+            "allocations": [
+              {
+                "channel_id": "C1",
+                "channel": "Direct website",
+                "quota_seats": 11
+              },
+              {
+                "channel_id": "C2",
+                "channel": "Berlin hotel desk",
+                "quota_seats": 3
+              }
+            ]
           },
           "evidence": [
             {
@@ -443,9 +458,23 @@
           "scope": "experience (2 of 2 slots)",
           "action_type": "set_quota",
           "payload": {
-            "add_channel": "lowest_commission_unallocated",
+            "add_channel": "Berlin hotel desk",
             "exclude_integration_depth": "partial",
-            "seats_pct_of_capacity": 20
+            "seats_pct_of_capacity": 20,
+            "from_channel": "Direct website",
+            "seats": 3,
+            "allocations": [
+              {
+                "channel_id": "C1",
+                "channel": "Direct website",
+                "quota_seats": 11
+              },
+              {
+                "channel_id": "C2",
+                "channel": "Berlin hotel desk",
+                "quota_seats": 3
+              }
+            ]
           },
           "evidence": [
             {
