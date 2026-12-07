@@ -94,21 +94,30 @@ def _read(state: InsightState) -> Command:
     except PARSE_ERRORS:
         return _retry_or_stop(state, feedback=FORMAT_FEEDBACK)
 
-    return Command(update={"reading": out.reading, "figures_used": out.figures_used,
+    return Command(update={"reading": output_checks.plain_text(out.reading),
+                           "figures_used": out.figures_used,
                            "reasoning": out.reasoning},
                    goto="check")
 
 
 def _check(state: InsightState) -> Command:
-    """Check node: every figure the reader used is in the bundle."""
+    """Check node: every figure the reader used is in the bundle, and the reading uses
+    no internal names."""
     claimed = " ".join(f"{f.value:g}" for f in state.get("figures_used", []))
     invented = output_checks.invented_numerals(claimed, state["sources"])
-    if not invented:
-        return Command(goto="ground")
-    return _retry_or_stop(state, feedback=(
-        f"figures_used lists values that are not in FIGURES: {', '.join(invented)}. "
-        "List only values that appear in FIGURES, exactly as given, and state no other "
-        "number in the reading."))
+    if invented:
+        reason = (f"figures_used lists values that are not in FIGURES: {', '.join(invented)}. "
+                  "List only values that appear in FIGURES, exactly as given, and state no "
+                  "other number in the reading.")
+        return _retry_or_stop(state, feedback=reason, reasoning=reason)
+    typed = [state["experience"], *(c.get("name") for c in
+                                    state.get("extra", {}).get("channels") or [])]
+    names = output_checks.internal_names(state.get("reading"), typed)
+    if names:
+        reason = (f"The reading uses field names the operator does not know: "
+                  f"{', '.join(names)}. Say what each one means in plain words.")
+        return _retry_or_stop(state, feedback=reason, reasoning=reason)
+    return Command(goto="ground")
 
 
 def grounder_input(sources: list[Any], narrative: str | None) -> str:
@@ -126,9 +135,7 @@ def _ground(state: InsightState) -> Command:
             "grounder", Verdict,
             [("system", prompts.prompt("grounder")), ("human", user)],
             ref_id=state.get("run_id"))
-    except API_ERRORS as e:
-        return _stop(e)
-    except PARSE_ERRORS as e:
+    except (API_ERRORS + PARSE_ERRORS) as e:
         return _stop(e)
 
     if out.passed:

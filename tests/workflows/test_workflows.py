@@ -121,6 +121,7 @@ def test_a_claimed_figure_outside_the_bundle_is_caught_without_a_model(monkeypat
     cmd = insights._check(state)
     assert cmd.goto == "read"
     assert "0.45" in cmd.update["feedback"]
+    assert cmd.update["reasoning"] == cmd.update["feedback"]
 
 
 def test_claimed_figures_from_the_bundle_go_on_to_the_grounder():
@@ -369,3 +370,46 @@ def test_a_run_that_ran_out_of_retries_is_degraded():
     q = insights.quality([{"grounded": True}], budget)
     assert q["degraded"] is True
     assert "budget" in q["reasons"][0]
+
+
+# --- plain language ----------------------------------------------------------
+
+def test_a_reading_using_a_field_name_is_sent_back_to_the_reader(monkeypatch):
+    monkeypatch.setattr("core.config.VERIFIER_MAX_RETRIES", 2)
+    state = _bundle(reading="A commissioned_share of 0.0 on both slots.",
+                    figures_used=[Figure(name="fill_rate", value=0.3042)])
+    cmd = insights._check(state)
+    assert cmd.goto == "read"
+    assert "commissioned_share" in cmd.update["feedback"]
+    assert cmd.update["reasoning"] == cmd.update["feedback"]
+
+
+def test_a_channel_name_people_typed_is_not_an_internal_name():
+    state = _bundle(reading="Sold only on get_your_guide, filling to 30%.",
+                    extra={"channels": [{"name": "get_your_guide"}]},
+                    figures_used=[Figure(name="fill_rate", value=0.3042)])
+    assert insights._check(state).goto == "ground"
+
+
+def test_a_plain_reading_goes_on_to_the_grounder():
+    state = _bundle(reading="The slot fills to 30%.",
+                    figures_used=[Figure(name="fill_rate", value=0.3042)])
+    assert insights._check(state).goto == "ground"
+
+
+def test_em_dashes_are_removed_from_a_reading(monkeypatch):
+    _stub(monkeypatch, lambda *a: Reading(reasoning="r", figures_used=[],
+                                          reading="Fills to 30% — the others average 70%."))
+    assert insights._read(_bundle()).update["reading"] == (
+        "Fills to 30%, the others average 70%.")
+
+
+def test_em_dashes_are_removed_from_the_plan(monkeypatch):
+    dashed = {"reasoning": "x", "by_experience": [
+        {"experience_id": "E1", "summary": "One quiet candidate — the rest are fine.",
+         "selected": [{"candidate_id": "c1", "reasoning": "Fills to 30% — low."}],
+         "dropped": []}]}
+    _stub(monkeypatch, lambda *a: Plan.model_validate(dashed))
+    exp = recommend._plan(_plan_state()).update["response"]["by_experience"][0]
+    assert exp["summary"] == "One quiet proposal, the rest are fine."
+    assert exp["selected"][0]["reasoning"] == "Fills to 30%, low."

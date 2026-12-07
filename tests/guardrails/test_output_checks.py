@@ -91,8 +91,16 @@ def test_a_decimal_slip_is_caught():
     assert output_checks.invented_numerals("RevPAS is 1.34", [{"revpas": 13.43}]) == ["1.34"]
 
 
-def test_word_numbers_are_not_treated_as_claims():
-    assert output_checks.invented_numerals("two of the seven departures", [{"a": 1}]) == []
+def test_a_word_that_is_not_a_count_is_not_a_claim():
+    assert output_checks.invented_numerals("two of the slots are the ones to move",
+                                           [{"a": 1}]) == []
+
+
+def test_a_count_in_words_is_checked_like_a_numeral():
+    assert output_checks.invented_numerals("sold through only three channels",
+                                           [{"channel_count": 1}]) == ["3"]
+    assert output_checks.invented_numerals("sold through only one channel",
+                                           [{"channel_count": 1}]) == []
 
 
 def test_unsupported_figure_surfaces_through_check():
@@ -247,3 +255,121 @@ def test_a_drop_with_no_reason_is_rejected():
 def test_a_figure_bearing_reasoning_still_passes():
     r = _resp([{"candidate_id": "c1", "reasoning": "This fills to 30%."}], C2_DROPPED)
     assert output_checks.check(CANDS, r)["ok"]
+
+
+# --- plain language ----------------------------------------------------------
+
+def test_a_field_name_in_the_plan_is_caught():
+    r = _resp([{"candidate_id": "c1",
+                "reasoning": "A fill_rate of 30% against the peer_mean of 70%."}],
+              [{"candidate_id": "c2", "why": "It is non-droppable."}])
+    problems = [p for p in output_checks.check(CANDS, r)["problems"]
+                if p["kind"] == "internal_name"]
+    assert [p["candidate_id"] for p in problems] == ["c1", "c2"]
+    assert "fill_rate" in problems[0]["what"] and "peer_mean" in problems[0]["what"]
+
+
+def test_a_field_name_in_a_summary_is_caught():
+    r = {"by_experience": [{"experience_id": "E1", "summary": "season_baseline applies",
+                            "selected": [], "dropped": []}]}
+    assert output_checks.internal_names(r["by_experience"][0]["summary"]) == [
+        "season_baseline"]
+
+
+def test_plain_words_pass():
+    assert output_checks.internal_names(
+        "Fills to 30% against 70% across the other departures, a well-run slot.") == []
+
+
+def test_a_figure_may_be_rounded_to_a_whole_number():
+    assert output_checks.invented_numerals("a 14% rise from €22 to €25",
+                                           [{"move_pct": 13.64, "from": 22.0, "to": 25.0}]) == []
+
+
+def test_a_wrong_whole_number_is_still_caught():
+    assert output_checks.invented_numerals("a 15% rise", [{"move_pct": 13.64}]) == ["15"]
+
+
+def test_em_dashes_become_commas():
+    assert output_checks.without_dashes("Fills to 30% — the others average 70%.") == (
+        "Fills to 30%, the others average 70%.")
+    assert output_checks.without_dashes("Fills to 30% – low.") == "Fills to 30%, low."
+
+
+def test_a_range_dash_is_left_alone():
+    assert output_checks.without_dashes("fills to 94–98%") == "fills to 94–98%"
+
+
+def test_a_fall_may_be_rounded_and_stated_without_its_sign():
+    assert output_checks.invented_numerals("a 13.6% drop, about 14%",
+                                           [{"move_pct": -13.64}]) == []
+
+
+def test_peer_mean_is_an_internal_name():
+    assert output_checks.internal_names("well below the peer mean of 75%") == ["peer mean"]
+
+
+def test_a_twelve_hour_time_is_a_label_not_a_figure():
+    assert output_checks.invented_numerals("The 2 PM and 11:00 am tours", []) == []
+
+
+def test_a_count_written_as_a_word_cites_a_figure():
+    r = _resp([{"candidate_id": "c1", "reasoning": "It is sold through only one channel."}])
+    assert not [p for p in output_checks.check(CANDS, r)["problems"]
+                if p["kind"] == "no_figure_cited"]
+
+
+def test_a_half_rounds_up():
+    assert output_checks.invented_numerals("a 15% rise", [{"move_pct": 14.5}]) == []
+    assert output_checks.invented_numerals("fills to 13%", [{"fill_rate": 0.125}]) == []
+
+
+def test_a_fall_described_as_a_rise_is_caught():
+    assert output_checks.invented_numerals("The price rises 14%.", [{"move_pct": -13.64}]) == [
+        "14"]
+    assert output_checks.invented_numerals("The price drops 14%.", [{"move_pct": -13.64}]) == []
+
+
+def test_a_name_people_typed_is_not_internal():
+    assert output_checks.internal_names("Sold on get_your_guide only.",
+                                        ["get_your_guide"]) == []
+    assert output_checks.internal_names("Sold on get_your_guide, low fill_rate.",
+                                        ["get_your_guide"]) == ["fill_rate"]
+
+
+def test_an_experience_title_with_an_underscore_passes_the_plan_check():
+    cands = [{**CANDS[0], "experience": "night_walk"}]
+    r = _resp([{"candidate_id": "c1", "reasoning": "night_walk fills to 30% against 70%."}])
+    assert output_checks.check(cands, r) == {"ok": True, "problems": []}
+
+
+def test_a_summary_problem_names_the_experience_not_a_candidate():
+    r = {"by_experience": [{"experience_id": "E1", "summary": "season_baseline applies",
+                            "selected": [{"candidate_id": "c1",
+                                          "reasoning": "Fills to 30% against 70%."}],
+                            "dropped": [{"candidate_id": "c2", "why": "waits a cycle"}]}]}
+    [p] = [p for p in output_checks.check(CANDS, r)["problems"] if p["kind"] == "internal_name"]
+    assert p["experience_id"] == "E1" and "candidate_id" not in p
+
+
+def test_an_em_dash_range_becomes_a_hyphen():
+    assert output_checks.without_dashes("fill is 94\u201498%") == "fill is 94-98%"
+
+
+def test_an_em_dash_at_an_edge_or_beside_punctuation_leaves_no_stray_comma():
+    assert output_checks.without_dashes("Fills to 30% \u2014") == "Fills to 30%"
+    assert output_checks.without_dashes("\u2014 Fills to 30%") == "Fills to 30%"
+    assert output_checks.without_dashes("low. \u2014 The rest") == "low. The rest"
+    assert output_checks.without_dashes("low \u2014, fine") == "low, fine"
+
+
+def test_a_count_of_listed_slots_neither_cites_nor_invents_a_figure():
+    assert output_checks.invented_numerals("the two slots", [{"a": 1}]) == []
+    r = _resp([{"candidate_id": "c1", "reasoning": "Raise prices on this one tour."}])
+    assert "no_figure_cited" in {p["kind"] for p in output_checks.check(CANDS, r)["problems"]}
+
+
+def test_candidate_reads_as_proposal():
+    assert output_checks.plain_text(
+        "Candidates: a quota candidate \u2014 and a Candidate to drop.") == (
+        "Proposals: a quota proposal, and a Proposal to drop.")

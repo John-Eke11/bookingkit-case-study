@@ -17,6 +17,11 @@ Fail the narrative if it:
 
 What does NOT fail:
 
+- **Describing a field in plain words.** The narrative is written for the operator, so it
+  names fields by what they mean: `peer_mean_fill_rate_within_experience` is "the average
+  of the other departures", `commissioned_share` is "the share sold through channels that
+  charge commission", `days_to_sellout` is "sold out N days before departure", and
+  `n_bookings` is "bookings". Check the value against the field it describes.
 - **Expressing a supplied ratio as a percentage, rounded to the nearest whole number.**
   0.9602 as "96%" and 0.8741 as "87%" are the same figures in different units, not new
   ones. Rounding that changes the claim does fail: 0.9444 is not "95%".

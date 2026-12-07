@@ -30,6 +30,7 @@ class PlanState(TypedDict, total=False):
     feedback: list[dict] | None
     review_status: str
     problems: list[dict]
+    typed_names: list[str]
     run_id: str | None
 
 
@@ -43,6 +44,17 @@ def reviewer_input(ctx: dict, response: dict) -> str:
     return json.dumps({"CANDIDATES": ctx["CANDIDATES"], "INSIGHTS": ctx["INSIGHTS"],
                        "GOALS": ctx["GOALS"], "SEASON": ctx["SEASON"],
                        "PLAN": _for_review(response)}, indent=2, default=str)
+
+
+def _plain(response: dict) -> dict:
+    """The plan with every field the operator reads in plain text."""
+    for e in response.get("by_experience", []):
+        e["summary"] = output_checks.plain_text(e.get("summary"))
+        for s in e.get("selected", []):
+            s["reasoning"] = output_checks.plain_text(s.get("reasoning"))
+        for d in e.get("dropped", []):
+            d["why"] = output_checks.plain_text(d.get("why"))
+    return response
 
 
 def _plan(state: PlanState) -> Command:
@@ -70,7 +82,7 @@ def _plan(state: PlanState) -> Command:
                           "what": f"rework failed: {type(e).__name__}: {e}"[:200]}]},
             goto=END)
 
-    return Command(update={"response": out.model_dump()}, goto="check")
+    return Command(update={"response": _plain(out.model_dump())}, goto="check")
 
 
 def _rework_or_stop(state: PlanState, problems: list[dict]) -> Command:
@@ -83,7 +95,8 @@ def _rework_or_stop(state: PlanState, problems: list[dict]) -> Command:
 
 def _check(state: PlanState) -> Command:
     """Check node: deterministic checks on the plan."""
-    det = output_checks.check(state["candidates"], state["response"], state["insights"])
+    det = output_checks.check(state["candidates"], state["response"], state["insights"],
+                              state.get("typed_names", ()))
     if det["ok"]:
         return Command(goto="review")
     return _rework_or_stop(state, det["problems"])
@@ -127,6 +140,14 @@ def build_graph():
 GRAPH = build_graph()
 
 
+def _typed_names(plan: dict) -> list[str]:
+    """Experience titles and channel names, which people typed."""
+    names = [e.get("title") for e in plan.get("experiences", [])]
+    names += [c.get("name") for m in plan.get("experience_metrics", [])
+              for c in m.get("channels") or []]
+    return sorted({n for n in names if n})
+
+
 def run(plan: dict, insights: list[dict], run_id: str | None = None) -> dict:
     """Run the workflow and return the plan and its review status."""
     from workflows.planner_context import context_for
@@ -137,6 +158,7 @@ def run(plan: dict, insights: list[dict], run_id: str | None = None) -> dict:
         "insights": insights,
         "response": None, "round": 0, "feedback": None,
         "review_status": "skipped", "problems": [], "run_id": run_id,
+        "typed_names": _typed_names(plan),
     }
     # Three nodes per round plus a margin.
     limit = 3 * (config.MAX_REVIEW_ROUNDS + 1) + 4
@@ -146,4 +168,4 @@ def run(plan: dict, insights: list[dict], run_id: str | None = None) -> dict:
         raise RuntimeError(f"graph ended on review_status={status!r}, which "
                            f"plan_runs.review_status does not accept")
     return {"response": final["response"], "review_status": status,
-            "review_problems": final.get("problems", []), "context": final["ctx"]}
+            "review_problems": final.get("problems", [])}

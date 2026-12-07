@@ -89,6 +89,9 @@ Key design choices:
 - **Models can't change the numbers.** The planner only chooses from the candidates it's
   given. Code confirms it didn't invent a change, alter one, quote a figure that isn't in
   the data, skip a required change, or give a reason without citing a figure.
+- **Written for the operator.** Insights and plans use plain words, whole-number
+  percentages and euro prices. Code sends back any text that uses an internal field or
+  rule name, replaces em dashes with commas, and calls a candidate a "proposal".
 - **Checkers judge the output, not the reasoning.** The checking models see the result
   without the writer's working notes.
 - **Every failure has one clear response.** A rejected insight is rewritten with the

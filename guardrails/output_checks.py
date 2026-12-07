@@ -2,12 +2,27 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable, Iterator
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 # Numerals in text.
 _NUMERAL = re.compile(r"\d+(?:[.,]\d+)?")
 # Clock times, ignored as numerals.
-_CLOCK = re.compile(r"\b\d{1,2}:\d{2}\b")
+_CLOCK = re.compile(r"\b\d{1,2}:\d{2}\b|\b\d{1,2}(?::\d{2})?\s?[ap]\.?m\b\.?", re.IGNORECASE)
+# Internal field and rule names, which the operator never sees.
+_INTERNAL_NAME = re.compile(r"\b[a-z]+(?:_[a-z0-9]+)+\b|\b(?:non-)?droppable\b|\bpeer mean\b",
+                            re.IGNORECASE)
+# Counts written as words of things the data counts, which cite a figure as digits do.
+_WORD_VALUE = {w: i for i, w in enumerate(
+    "one two three four five six seven eight nine ten".split(), start=1)}
+_NUMBER_WORD = re.compile(
+    rf"\b({'|'.join(_WORD_VALUE)})\s+(?:\w+\s+)?"
+    r"(?:channels?|bookings?|days?|seats?)\b", re.IGNORECASE)
+# Words saying which way a figure moved.
+_RISE = re.compile(r"\b(?:rises?|raised?|raises|increase[sd]?|higher)\b", re.IGNORECASE)
+_FALL = re.compile(r"\b(?:drops?|falls?|cuts?|decrease[sd]?|lower\w*|reduc\w*|down)\b",
+                   re.IGNORECASE)
 
 
 def _ids(items: list[dict], key: str = "candidate_id") -> set[str]:
@@ -44,16 +59,23 @@ def altered_payloads(candidates: list[dict], selected: list[dict]) -> list[dict]
     return out
 
 
+def _half_up(d: Decimal, places: int) -> float:
+    return float(d.quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP))
+
+
 def _acceptable(value: Any) -> set[str]:
-    """The ways a figure may be written in prose."""
+    """The ways a figure may be written in prose, without its sign."""
     try:
-        f = float(value)
+        f = abs(float(value))
     except (TypeError, ValueError):
         return set()
-    forms = {f, round(f, 4), round(f, 2), round(f, 1)}
-    if abs(f) <= 1:                      # ratio as a percentage
-        forms |= {round(f * 100), round(f * 100, 1), round(f * 100, 2)}
-    forms |= {abs(f)}
+    d = Decimal(str(f))
+    forms = {f} | {round(f, k) for k in (4, 2, 1)} | {_half_up(d, k) for k in (4, 2, 1)}
+    if f <= 1:                           # ratio as a percentage
+        forms |= {round(f * 100, k) for k in (0, 1, 2)} | {_half_up(d * 100, k)
+                                                         for k in (0, 1, 2)}
+    else:                                # a whole number is a fair rounding
+        forms |= {round(f), _half_up(d, 0)}
     out = set()
     for n in forms:
         out.add(f"{n:g}")
@@ -70,22 +92,81 @@ def _figures(obj: Any) -> list[Any]:
     return [obj] if isinstance(obj, (int, float)) and not isinstance(obj, bool) else []
 
 
+def _claims(text: str | None) -> Iterator[tuple[str, str]]:
+    """(numeral, sentence) for each figure stated in text, counts in words included."""
+    for sentence in re.split(r"(?<=[.!?])\s+", _CLOCK.sub(" ", text or "")):
+        for token in _NUMERAL.findall(sentence):
+            yield token, sentence
+        for m in _NUMBER_WORD.finditer(sentence):
+            yield str(_WORD_VALUE[m.group(1).lower()]), sentence
+
+
 def invented_numerals(text: str, sources: list[Any]) -> list[str]:
-    """Numerals in `text` that no supplied figure can account for."""
+    """Numerals in `text` that no supplied figure can account for. A figure from a
+    negative value may not be described as a rise."""
     allowed: set[str] = set()
+    falls: set[str] = set()
     for value in _figures(sources):
-        allowed |= _acceptable(value)
+        (falls if value < 0 else allowed).update(_acceptable(value))
 
     found = []
-    for token in _NUMERAL.findall(_CLOCK.sub(" ", text or "")):
+    for token, sentence in _claims(text):
         norm = token.replace(",", "")
         try:
-            canonical = f"{float(norm):g}"
+            keys = {norm, f"{float(norm):g}"}
         except ValueError:
             continue
-        if canonical not in allowed and norm not in allowed:
-            found.append(token)
+        if keys & allowed:
+            continue
+        if keys & falls and not (_RISE.search(sentence) and not _FALL.search(sentence)):
+            continue
+        found.append(token)
     return sorted(set(found))
+
+
+def internal_names(text: str | None, typed_names: Iterable[str] = ()) -> list[str]:
+    """Internal field or rule names in text meant for the operator. Names people typed,
+    such as experience titles and channel names, are not internal."""
+    text = text or ""
+    for name in typed_names:
+        if name:
+            text = re.sub(re.escape(name), " ", text, flags=re.IGNORECASE)
+    return sorted({m.group(0) for m in _INTERNAL_NAME.finditer(text)})
+
+
+def without_dashes(text: str | None) -> str | None:
+    """Text with em dashes removed: a range becomes a hyphen, a dash at either end or
+    beside punctuation is dropped, and one between words becomes a comma."""
+    if not text:
+        return text
+    t = re.sub(r"(\d)\s*\u2014\s*(\d)", r"\1-\2", text)
+    t = re.sub(r"^\s*[\u2014\u2013]\s*|\s*[\u2014\u2013]\s*$", "", t)
+    t = re.sub(r"([.,;:!?])\s*\u2014\s*", r"\1 ", t)
+    t = re.sub(r"\s*\u2014\s*([.,;:!?])", r"\1", t)
+    return re.sub(r"\s*\u2014\s*|\s+\u2013\s+", ", ", t)
+
+
+def plain_text(text: str | None) -> str | None:
+    """Text as the operator should read it: no em dashes, and "proposal" for the
+    system's word "candidate"."""
+    if not text:
+        return text
+    t = re.sub(r"\b([Cc])andidate(s?)\b",
+               lambda m: ("P" if m.group(1) == "C" else "p") + "roposal" + m.group(2),
+               text)
+    return without_dashes(t)
+
+
+def _operator_text(response: dict) -> list[tuple[str, Any, str | None]]:
+    """(id key, id, text) for every field the operator reads."""
+    out = []
+    for e in response.get("by_experience", []):
+        out.append(("experience_id", e.get("experience_id"), e.get("summary")))
+        out += [("candidate_id", s.get("candidate_id"), s.get("reasoning"))
+                for s in e.get("selected", [])]
+        out += [("candidate_id", d.get("candidate_id"), d.get("why"))
+                for d in e.get("dropped", [])]
+    return out
 
 
 def unjustified(selected: list[dict], dropped: list[dict]) -> list[dict]:
@@ -107,7 +188,7 @@ def figureless(selected: list[dict]) -> list[str]:
     out = []
     for s in selected:
         text = _CLOCK.sub(" ", s.get("reasoning") or "")
-        if not _NUMERAL.search(text):
+        if not (_NUMERAL.search(text) or _NUMBER_WORD.search(text)):
             out.append(str(s.get("candidate_id")))
     return sorted(out)
 
@@ -124,7 +205,7 @@ def wrongly_dropped(candidates: list[dict], dropped: list[dict]) -> list[str]:
 
 
 def check(candidates: list[dict], response: dict,
-          insights: list[dict] | None = None) -> dict:
+          insights: list[dict] | None = None, typed_names: Iterable[str] = ()) -> dict:
     """Run every check. Returns {ok, problems}."""
     selected = [s for e in response.get("by_experience", []) for s in e.get("selected", [])]
     dropped = [d for e in response.get("by_experience", []) for d in e.get("dropped", [])]
@@ -150,6 +231,15 @@ def check(candidates: list[dict], response: dict,
     for cid in figureless(selected):
         problems.append({"kind": "no_figure_cited", "candidate_id": cid,
                          "what": "reasoning cites no figure; name the number it rests on"})
+
+    typed = {*typed_names, *(c.get("experience") or "" for c in candidates)}
+    for key, ref, text in _operator_text(response):
+        names = internal_names(text, typed)
+        if names:
+            problems.append({"kind": "internal_name", key: ref,
+                             "what": f"uses internal names the operator does not know: "
+                                     f"{', '.join(names)}",
+                             "fix": "say what each one means in plain words"})
 
     for cid in wrongly_dropped(candidates, dropped):
         problems.append({"kind": "dropped_non_discretionary", "candidate_id": cid,

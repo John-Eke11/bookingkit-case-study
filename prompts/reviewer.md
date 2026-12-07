@@ -12,7 +12,8 @@ being used to argue the wrong way. That, and the rest of this list, is yours:
 
 1. **Does each action's reasoning rest on the figure it cites?** The figure must come from
    that candidate's evidence, from INSIGHTS, or from the candidate's own payload, and it
-   must be stated correctly. **This applies to dropped candidates too.** A drop is a
+   must be stated correctly. Rounding to the nearest whole number is correct: 15.79 as
+   "16%", and a ratio of 0.7292 as "73%". **This applies to dropped candidates too.** A drop is a
    decision the operator never sees reversed, so a drop justified by a figure that merely
    restates the finding — "no commissioned revenue, so exposure is fine" on an experience
    with one channel — is as wrong as a bad selection, and you must fail it.
