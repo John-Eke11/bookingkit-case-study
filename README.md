@@ -134,7 +134,7 @@ Things learned while testing:
 ### Model evals
 
 - `evals/datasets/grounding.json`: 28 labelled insights the grounder must judge correctly.
-- `evals/datasets/reviewer.json`: 9 labelled plans the reviewer must judge correctly.
+- `evals/datasets/reviewer.json`: 8 labelled plans the reviewer must judge correctly.
 
 ```bash
 python -m evals.grounder_eval   # grounder
@@ -160,7 +160,7 @@ takes the majority answer for each case.
 | | Accuracy | Bad cases missed | Good cases rejected |
 |---|---|---|---|
 | Grounder | at least 27 of 28 | 0 | at most 1 |
-| Reviewer | at least 7 of 9 | 0 | 0 |
+| Reviewer | at least 6 of 8 | 0 | 0 |
 
 Three reviewer cases that only pass about half the time are listed as `known_weak` in
 `evals/thresholds.json`. They count toward accuracy but can't fail the gate on their own.

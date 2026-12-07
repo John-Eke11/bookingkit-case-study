@@ -7,7 +7,7 @@
     "known_weak": []
   },
   "reviewer": {
-    "min_accuracy": 0.77,
+    "min_accuracy": 0.75,
     "max_missed": 0,
     "max_false_alarms": 0,
     "known_weak": [
@@ -19,5 +19,8 @@
   "baseline_2026_12_06": {
     "grounder": "per run 27-28/28 over 6 runs; nearly-sold-out-at-096 over-strict in 3/6",
     "reviewer": "per run 7-9/9 over 9 runs; per case: two-actions 4/9, fill-is-high 4/9, restatement 7/9, all others 9/9"
+  },
+  "baseline_2026_12_07": {
+    "reviewer": "8 cases after the goal-confirmation check was removed; per run 5-8/8 over 10 runs; voted 8/8 and 7/8 (fill-is-high 2/5)"
   }
 }

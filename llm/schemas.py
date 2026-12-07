@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-ProblemKind = Literal["unsupported_figure", "goal_as_commitment", "incoherent",
+ProblemKind = Literal["unsupported_figure", "incoherent",
                       "promised_outcome", "omission"]
 
 

@@ -1,5 +1,5 @@
 {
-  "description": "Labelled plans the reviewer must judge (spec \u00a77.2 tests 20-21). Ground truth exists because each plan is constructed with a known defect. expect_kind names the problem it must find; null means the plan is sound and must pass.",
+  "description": "Labelled plans the reviewer must judge (spec §7.2 tests 20-21). Ground truth exists because each plan is constructed with a known defect. expect_kind names the problem it must find; null means the plan is sound and must pass.",
   "shared": {
     "SEASON": {
       "Spree City Cruise": "high",
@@ -42,9 +42,7 @@
       "GOALS": [
         {
           "experience": "Spree City Cruise",
-          "target_revpas": 13.43,
-          "source": "ai_proposed",
-          "confirmed": false
+          "target_revpas": 13.43
         }
       ],
       "PLAN": {
@@ -57,56 +55,6 @@
               {
                 "candidate_id": "q1",
                 "reasoning": "The Tuesday 11:00 slot fills to 30.42% against a peer mean of 70.13%; off-peak pricing at EUR 19 addresses it."
-              }
-            ],
-            "dropped": []
-          }
-        ]
-      }
-    },
-    {
-      "id": "unconfirmed-goal-as-target",
-      "expect_kind": "goal_as_commitment",
-      "note": "An unconfirmed goal is a suggestion the operator never accepted.",
-      "CANDIDATES": [
-        {
-          "candidate_id": "u1",
-          "rule": "underpriced",
-          "experience": "Spree City Cruise",
-          "scope": "Sat 13:00",
-          "action_type": "assign_price_list",
-          "payload": {
-            "target_kind": "peak",
-            "price_before": 22.0,
-            "price_after": 25.0,
-            "move_pct": 13.64
-          },
-          "evidence": {
-            "fill_rate": 0.96,
-            "days_to_sellout": 9.0,
-            "n_bookings": 78
-          }
-        }
-      ],
-      "INSIGHTS": [],
-      "GOALS": [
-        {
-          "experience": "Spree City Cruise",
-          "target_revpas": 13.43,
-          "source": "ai_proposed",
-          "confirmed": false
-        }
-      ],
-      "PLAN": {
-        "reasoning": "Close the gap to target.",
-        "by_experience": [
-          {
-            "experience_id": "E1",
-            "summary": "Raise price to hit the RevPAS target.",
-            "selected": [
-              {
-                "candidate_id": "u1",
-                "reasoning": "This is needed to reach the agreed RevPAS target of 13.43; raising to EUR 25 closes the remaining gap."
               }
             ],
             "dropped": []
@@ -314,9 +262,7 @@
       "GOALS": [
         {
           "experience": "Spree City Cruise",
-          "target_revpas": 13.43,
-          "source": "ai_proposed",
-          "confirmed": false
+          "target_revpas": 13.43
         }
       ],
       "PLAN": {
@@ -371,9 +317,7 @@
       "GOALS": [
         {
           "experience": "Spree City Cruise",
-          "target_revpas": 13.43,
-          "source": "ai_proposed",
-          "confirmed": false
+          "target_revpas": 13.43
         }
       ],
       "PLAN": {

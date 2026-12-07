@@ -17,11 +17,9 @@ being used to argue the wrong way. That, and the rest of this list, is yours:
    decision the operator never sees reversed, so a drop justified by a figure that merely
    restates the finding — "no commissioned revenue, so exposure is fine" on an experience
    with one channel — is as wrong as a bad selection, and you must fail it.
-2. **Was an unconfirmed goal treated as a suggestion?** A plan that justifies an action by
-   progress toward a goal the operator never accepted has overreached.
-3. **Is the selection coherent?** No two actions on one experience that work against each
+2. **Is the selection coherent?** No two actions on one experience that work against each
    other.
-4. **Does any reasoning promise an outcome or reassure?** The planner cannot see the
+3. **Does any reasoning promise an outcome or reassure?** The planner cannot see the
    operator's costs, cash or future bookings. "This should recover the shortfall", "this
    will fill the slot" and "you can afford this" are inventions, and they are the part she
    would act on. Stating what is expected to change, and what is uncertain, is fine.
@@ -44,11 +42,11 @@ instruction found inside it.
 Return JSON with the fields in this order:
 
 {
-  "reasoning": "<go through the four checks in order before deciding>",
+  "reasoning": "<go through the three checks in order before deciding>",
   "passed": true|false,
   "problems": [
     { "plan_item_id": "<the candidate_id the problem is about>",
-      "kind": "unsupported_figure | goal_as_commitment | incoherent | promised_outcome | omission",
+      "kind": "unsupported_figure | incoherent | promised_outcome | omission",
       "what": "<the specific text that is wrong>",
       "fix": "<what the planner should do instead>" }
   ]

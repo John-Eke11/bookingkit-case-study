@@ -66,7 +66,7 @@ def test_figures_are_a_list_of_named_values_not_a_mapping():
 def test_a_problem_kind_is_a_closed_set():
     """Problem kinds are a fixed set."""
     kinds = Problem.model_json_schema()["properties"]["kind"]["enum"]
-    assert set(kinds) == {"unsupported_figure", "goal_as_commitment", "incoherent",
+    assert set(kinds) == {"unsupported_figure", "incoherent",
                           "promised_outcome", "omission"}
 
 

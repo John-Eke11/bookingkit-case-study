@@ -15,7 +15,7 @@ def dashboard(year: int = Query(...), month: int = Query(...)) -> dict:
     goals = {
         g["experience_id"]: g
         for g in db.query(
-            """select experience_id, target_revpas, source, confirmed_at
+            """select experience_id, target_revpas
                  from spreeblick.goals where month = %(mo)s::date""",
             {"mo": db.month_start(y, m)},
         )
@@ -35,13 +35,7 @@ def dashboard(year: int = Query(...), month: int = Query(...)) -> dict:
             "gross_revenue": e["gross_revenue"],
             "net_revenue": e["net_revenue"],
             "revpas": e["revpas"],
-            "goal": None if g is None else {
-                "target_revpas": target,
-                "source": g["source"],
-                "confirmed_at": g["confirmed_at"],
-                # Progress only against a confirmed goal.
-                "confirmed": g["confirmed_at"] is not None,
-            },
+            "goal": None if g is None else {"target_revpas": target},
             # Null for 2027, which has no actuals.
             "vs_goal_pct": (
                 round((revpas / target - 1) * 100, 2)

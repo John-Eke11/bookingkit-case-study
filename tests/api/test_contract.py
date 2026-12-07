@@ -102,7 +102,6 @@ def test_an_unknown_id_is_named_not_empty(path, params, status, code):
      {"plan_id": NOWHERE, "decisions": [{"plan_item_id": NOWHERE, "decision": "approve"}]},
      404, "unknown_plan_items"),
     ("/api/apply-plan", {"plan_id": NOWHERE}, 409, "nothing_to_apply"),
-    ("/api/goals/confirm", {"goal_id": NOWHERE}, 409, "goal_not_found_or_already_confirmed"),
     ("/api/revert-action", {"audit_log_id": NOWHERE, "reason": "test"}, 409, "stale_plan"),
 ])
 def test_a_write_against_nothing_is_refused_with_a_code(rollback_db, path, body, status, code):
@@ -207,3 +206,49 @@ def test_deleting_an_unknown_plan_is_named_not_empty(rollback_db):
     resp = client.delete(f"/api/plans/{NOWHERE}")
     assert resp.status_code == 404
     assert error_code(resp) == "plan_not_found"
+
+
+@pytest.mark.db
+def test_an_unknown_goal_cannot_be_edited_or_deleted(rollback_db):
+    resp = client.patch(f"/api/goals/{NOWHERE}", json={"target_revpas": 10})
+    assert resp.status_code == 404 and error_code(resp) == "goal_not_found"
+    resp = client.delete(f"/api/goals/{NOWHERE}")
+    assert resp.status_code == 404 and error_code(resp) == "goal_not_found"
+
+
+@pytest.mark.db
+def test_a_goal_is_created_edited_and_deleted_as_the_operators_own(rollback_db):
+    from core import db
+
+    exp = db.query_one(
+        """select e.id from spreeblick.experiences e
+            where exists (select 1 from spreeblick.history h where h.experience_id = e.id
+                           and extract(year from h.local_date) = 2026
+                           and extract(month from h.local_date) = 7)
+              and not exists (select 1 from spreeblick.goals g where g.experience_id = e.id
+                               and g.month = '2027-07-01')
+            limit 1""")
+    if exp is None:
+        pytest.skip("no experience free for a July 2027 goal")
+    body = {"experience_id": str(exp["id"]), "year": 2027, "month": 7, "target_revpas": 12.5}
+
+    def offered_without_goal():
+        page = client.get("/api/goals", params={"year": 2027, "month": 7}).json()
+        return {e["experience_id"] for e in page["without_goal"]}
+
+    assert str(exp["id"]) in offered_without_goal()
+    created = client.post("/api/goals", json=body)
+    assert created.status_code == 200
+    assert str(exp["id"]) not in offered_without_goal()
+    goal_id = created.json()["goal"]["id"]
+
+    again = client.post("/api/goals", json=body)
+    assert again.status_code == 409 and error_code(again) == "goal_exists"
+
+    edited = client.patch(f"/api/goals/{goal_id}", json={"target_revpas": 14})
+    assert edited.json()["goal"]["target_revpas"] == 14
+    assert client.patch(f"/api/goals/{goal_id}", json={"target_revpas": 0}).status_code == 422
+
+    assert client.delete(f"/api/goals/{goal_id}").status_code == 200
+    goals = client.get("/api/goals", params={"year": 2027, "month": 7}).json()["goals"]
+    assert goal_id not in {g["id"] for g in goals}

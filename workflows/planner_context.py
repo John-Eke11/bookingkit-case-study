@@ -17,7 +17,7 @@ def _scope(c: dict) -> str:
 def context_for(plan: dict, insights: list[dict]) -> dict:
     target = plan["target"]
     goals = db.query(
-        """select g.experience_id, e.title, g.target_revpas, g.source, g.confirmed_at
+        """select g.experience_id, e.title, g.target_revpas
              from spreeblick.goals g join spreeblick.experiences e on e.id = g.experience_id
             where g.month = %(mo)s::date""",
         {"mo": db.month_start(target["year"], target["month"])},
@@ -36,9 +36,8 @@ def context_for(plan: dict, insights: list[dict]) -> dict:
         } for c in plan["candidates"]],
         "INSIGHTS": [{"experience": i["experience"], "metric": i["metric"],
                       "reading": i["reading"]} for i in insights if i["grounded"]],
-        "GOALS": [{"experience": g["title"], "target_revpas": float(g["target_revpas"]),
-                   "source": g["source"],
-                   "confirmed": g["confirmed_at"] is not None} for g in goals],
+        "GOALS": [{"experience": g["title"], "target_revpas": float(g["target_revpas"])}
+                  for g in goals],
         "SEASON": bands,
         "PLANNED_CONFIG": {e["title"]: season.current_kind(
             e["id"], target["year"], target["month"]) for e in plan["experiences"]},

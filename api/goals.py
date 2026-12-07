@@ -1,4 +1,4 @@
-"""Read a month's goals, create one, confirm a proposed one."""
+"""Read a month's goals, and create, edit or delete one. Every goal is the operator's own."""
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
@@ -6,24 +6,35 @@ from core import db
 
 router = APIRouter(prefix="/api", tags=["goals"])
 
-
-def _shape(g: dict) -> dict:
-    return {**g, "confirmed": g["confirmed_at"] is not None}
+_RETURNING = "returning id, experience_id, month, target_revpas"
 
 
 @router.get("/goals")
 def read_goals(year: int = Query(...), month: int = Query(...)) -> dict:
     y, m = db.assert_in_range(year, month)
     rows = db.query(
-        """select g.id, g.experience_id, e.title, g.month, g.target_revpas,
-                  g.source, g.confirmed_at
+        """select g.id, g.experience_id, e.title, g.month, g.target_revpas
              from spreeblick.goals g
              join spreeblick.experiences e on e.id = g.experience_id
             where g.month = %(mo)s::date
             order by e.title""",
         {"mo": db.month_start(y, m)},
     )
-    return {"month": db.month_start(y, m), "goals": [_shape(g) for g in rows]}
+    # Experiences that ran this month last year and have no goal yet.
+    without_goal = db.query(
+        """select e.id as experience_id, e.title
+             from spreeblick.experiences e
+            where e.vendor_id = %(vendor)s::uuid
+              and exists (select 1 from spreeblick.history h
+                           where h.experience_id = e.id
+                             and extract(year from h.local_date) = %(by)s
+                             and extract(month from h.local_date) = %(m)s)
+              and not exists (select 1 from spreeblick.goals g
+                               where g.experience_id = e.id and g.month = %(mo)s::date)
+            order by e.title""",
+        {**db.VENDOR, "by": y - 1, "m": m, "mo": db.month_start(y, m)},
+    )
+    return {"month": db.month_start(y, m), "goals": rows, "without_goal": without_goal}
 
 
 class CreateGoal(BaseModel):
@@ -57,27 +68,41 @@ def create_goal(body: CreateGoal) -> dict:
         })
 
     rows = db.execute(
-        """insert into spreeblick.goals (experience_id, month, target_revpas, source)
-           values (%(e)s::uuid, %(mo)s::date, %(t)s, 'operator_set')
-           returning id, experience_id, month, target_revpas, source, confirmed_at""",
+        f"""insert into spreeblick.goals
+              (experience_id, month, target_revpas)
+            values (%(e)s::uuid, %(mo)s::date, %(t)s)
+            on conflict (experience_id, month) do nothing
+            {_RETURNING}""",
         {"e": body.experience_id, "mo": db.month_start(y, m), "t": body.target_revpas},
     )
-    return {"created": True, "goal": _shape(rows[0])}
+    if not rows:
+        raise HTTPException(409, {
+            "error": "goal_exists",
+            "detail": "that experience already has a goal for this month; edit it instead",
+        })
+    return {"created": True, "goal": rows[0]}
 
 
-class ConfirmGoal(BaseModel):
-    goal_id: str
+class EditGoal(BaseModel):
+    target_revpas: float = Field(gt=0)
 
 
-@router.post("/goals/confirm")
-def confirm_goal(body: ConfirmGoal) -> dict:
+@router.patch("/goals/{goal_id}")
+def edit_goal(goal_id: str, body: EditGoal) -> dict:
     rows = db.execute(
-        """update spreeblick.goals
-              set confirmed_at = now(), source = 'operator_set'
-            where id = %(id)s::uuid and confirmed_at is null
-           returning id, experience_id, month, target_revpas, source, confirmed_at""",
-        {"id": body.goal_id},
+        f"""update spreeblick.goals set target_revpas = %(t)s
+             where id = %(id)s::uuid {_RETURNING}""",
+        {"id": goal_id, "t": body.target_revpas},
     )
     if not rows:
-        raise HTTPException(409, {"error": "goal_not_found_or_already_confirmed"})
-    return {"confirmed": True, "goal": _shape(rows[0])}
+        raise HTTPException(404, {"error": "goal_not_found"})
+    return {"updated": True, "goal": rows[0]}
+
+
+@router.delete("/goals/{goal_id}")
+def delete_goal(goal_id: str) -> dict:
+    rows = db.execute("delete from spreeblick.goals where id = %(id)s::uuid returning id",
+                      {"id": goal_id})
+    if not rows:
+        raise HTTPException(404, {"error": "goal_not_found"})
+    return {"deleted": True, "goal_id": goal_id}
