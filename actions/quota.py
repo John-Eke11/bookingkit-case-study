@@ -34,6 +34,7 @@ class SetQuota(Action):
     def apply(self) -> dict:
         item = self.item
         _guard(item, item["payload"])
+        _assert_destination_active(item["payload"])
 
         with db.transaction() as write:
             rows = write(
@@ -81,6 +82,17 @@ class SetQuota(Action):
                 where id = any(%(i)s::uuid[]) returning id""", {"i": ids}) if ids else []
         return {"allocations_removed": len(removed),
                 "dates_left_as_is": len(dates) - len(future)}
+
+
+def _assert_destination_active(payload: dict) -> None:
+    """A seat move to a channel switched off since the plan was made is out of date."""
+    if not (payload.get("allocations") and payload.get("add_channel")):
+        return
+    row = db.query_one("select active from spreeblick.channels where name = %(n)s",
+                       {"n": payload["add_channel"]})
+    if row is None or not row["active"]:
+        raise StalePlan(f"{payload['add_channel']} has been switched off since this plan "
+                        f"was made")
 
 
 def _month_bounds(target_month: Any) -> tuple[str, str]:

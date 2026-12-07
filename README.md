@@ -23,6 +23,7 @@ api/                        HTTP endpoints, one file per screen
   dashboard.py  goals.py  history.py  experiences.py
   plan.py                   start a plan and check on it
   apply.py                  approve, apply and undo changes
+  profile.py                the business's details, channels and season bands
   ops.py                    operating metrics
 
 metrics/
@@ -34,6 +35,7 @@ rules/                      decides what to propose, no models
   performance.py            the four performance rules
   precedence.py             one change per slot
   caution.py  rollup.py     risk level, and grouping slot findings per experience
+  reallocation.py           which channel an unexposed finding moves seats to
   candidates.py             runs all of the above
 
 workflows/                  the two LangGraph workflows
@@ -113,6 +115,21 @@ rules stricter or looser. It never loosens a hard limit.
 `unexposed` moves 20% of capacity, rounded up, off an experience's only channel onto the
 cheapest channel that is active, fully integrated and not yet used by that experience. If no
 channel qualifies, the finding is listed as blocked rather than proposed.
+
+## The business profile
+
+```
+GET   /api/profile        the business's details, its channels and the season of each month
+PATCH /api/profile        edit details, switch channels on or off, set the season bands
+```
+
+- An edit is all-or-nothing: every field is checked first, and every failing field is named.
+- Currency, time zone and the selling-since date can't be changed.
+- Switching a channel off stops plans proposing it. Its allocated seats stay where they are,
+  and a saved proposal that moves seats to it is refused as out of date.
+- Season bands are set for all twelve months at once and change the next plan for every
+  experience.
+- Each changed group (details, channels, seasons) gets one audit log entry.
 
 ## Models
 
