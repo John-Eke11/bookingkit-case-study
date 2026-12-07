@@ -86,11 +86,30 @@ class SetQuota(Action):
                      if not wrote or wrote.get(str(r["channel_id"])) == r["quota_seats"]]
         removed = write(
             """delete from spreeblick.channel_allocations
-                where id = any(%(i)s::uuid[]) returning id""",
+                where id = any(%(i)s::uuid[]) returning id, date_id, channel_id, quota_seats""",
             {"i": unchanged}) if unchanged else []
         return {"allocations_removed": len(removed),
                 "dates_left_as_is": len(dates) - len(future),
-                "allocations_changed_since": len(rows) - len(unchanged)}
+                "allocations_changed_since": len(rows) - len(unchanged),
+                "seats_restored": _seats_now(write, row, removed)}
+
+
+def _seats_now(write, row: dict, removed: list[dict]) -> dict[str, list[dict]]:
+    """Per appointment, each channel's seats before and after the undo."""
+    out: dict[str, list[dict]] = {}
+    for r in removed:
+        now = write(
+            """select quota_seats from spreeblick.channel_allocations
+                where channel_id = %(c)s::uuid
+                  and (date_id = %(d)s::uuid
+                       or (date_id is null and experience_id =
+                           (select experience_id from spreeblick.dates where id = %(d)s::uuid)))
+                order by date_id nulls last, created_at desc limit 1""",
+            {"c": r["channel_id"], "d": r["date_id"]})
+        out.setdefault(str(r["date_id"]), []).append(
+            {"channel_id": str(r["channel_id"]), "from": r["quota_seats"],
+             "to": now[0]["quota_seats"] if now else 0})
+    return out
 
 
 def _assert_destination_active(payload: dict) -> None:

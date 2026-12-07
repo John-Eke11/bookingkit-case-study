@@ -3,6 +3,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from core import config, db
+from api import changelog
 from rules import caution, comparable_slots, performance, season
 
 router = APIRouter(prefix="/api", tags=["experiences"])
@@ -184,6 +185,7 @@ def calendar(experience_id: str = Query(...), month: int = Query(...)) -> dict:
     planned_ids = [r["date_id"] for r in planned]
     seats = _seats_by_date(planned_ids, channels)
     changes = _changes_by_date(experience_id, planned_ids, channels)
+    log = changelog.for_dates(experience_id, planned, channels)
 
     def shape(rows, with_actuals: bool) -> list[dict]:
         out = []
@@ -204,7 +206,8 @@ def calendar(experience_id: str = Query(...), month: int = Query(...)) -> dict:
                 d = str(r["date_id"])
                 row |= {"gate_status": diff["status_by_slot"].get(key, "matched"),
                         "series_id": r["series_id"],
-                        "channels": seats.get(d, channels), "changes": changes.get(d, [])}
+                        "channels": seats.get(d, channels), "changes": changes.get(d, []),
+                        "change_log": log.get(d, [])}
             out.append(row)
         return out
 

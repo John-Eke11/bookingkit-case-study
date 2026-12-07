@@ -26,6 +26,7 @@ api/                        HTTP endpoints, one file per screen
   profile.py                the business's details, channels and season bands
   manage.py                 an experience's details, prices and seats per channel
   schedule.py               appointment series and single appointments
+  changelog.py              each planned appointment's changes and the bookings after each
   ops.py                    operating metrics
 
 metrics/
@@ -306,6 +307,12 @@ GET  /api/audit-log       every change made
   and the undo reports how much it left alone.
 - The experience calendar shows, for each planned appointment, its seats per channel
   after any applied change, and every change in effect on it.
+- Each planned appointment also has a change log: every change in order, newest first,
+  marked as hers or as made through recommendations. Undoing a change is logged as her
+  change back to the earlier setting, for the appointments it actually changed back.
+  Edits to the whole experience show on the appointments they reach.
+- Each confirmed booking is counted under the latest change made before it, by channel, so
+  no booking counts twice. This shows what sold after a change, not that the change caused it.
 - Plans are saved, so the operator can come back to one later and decide the rest.
 - Each type of change lives in its own file under `actions/`, with its apply and undo side
   by side.
