@@ -19,7 +19,7 @@ READ_ONLY = {"timezone": "each experience keeps the time zone it was created wit
 
 def _experience(q, experience_id: str) -> dict:
     rows = q("""select id, title, duration_min, max_participants, min_participants,
-                       operating_months, timezone, floor_price, max_move_pct, caution
+                       operating_months, timezone, floor_price, max_move_pct, caution, status
                   from spreeblick.experiences where id = %(e)s::uuid""", {"e": experience_id})
     if not rows:
         raise HTTPException(404, {"error": "experience_not_found"})
@@ -96,6 +96,7 @@ def _read(q, experience_id: str) -> dict:
     allocated = sum(standing.values())
     return {
         "experience_id": exp["id"],
+        "status": exp["status"],
         "details": {k: exp[k] for k in ("title", "duration_min", "max_participants",
                                         "min_participants", "operating_months", "timezone")},
         "limits": {"floor_price": float(exp["floor_price"]),
@@ -348,3 +349,151 @@ def edit_manage(body: ManageEdit) -> dict:
     if price_changes and out["price_note"]:
         notes.append(out["price_note"])
     return {**out, "warnings": notes}
+
+
+NO_HISTORY_NOTE = ("This experience has no bookings from last year, so your plans won't propose "
+                   "changes for it until it has a season of bookings. Add an appointment series "
+                   "to start selling.")
+
+
+@router.get("/experiences")
+def list_experiences(status: str = Query("active")) -> dict:
+    """Experiences by status: active, inactive or all."""
+    if status not in ("active", "inactive", "all"):
+        raise HTTPException(400, {"error": "bad_status", "allowed": ["active", "inactive", "all"]})
+    rows = db.query(
+        """select e.id as experience_id, e.title, e.status, e.max_participants,
+                  exists (select 1 from spreeblick.bookings b
+                            join spreeblick.dates d on d.id = b.date_id
+                           where d.experience_id = e.id) as has_history,
+                  (select count(*)::int from spreeblick.dates d
+                    where d.experience_id = e.id and extract(year from d.start_at) = %(y)s)
+                    as appointments
+             from spreeblick.experiences e
+            where e.vendor_id = %(vendor)s::uuid
+            order by e.title""", {**db.VENDOR, "y": config.YEARS[1]})
+    counts = {k: sum(r["status"] == k for r in rows) for k in ("active", "inactive")}
+    return {"experiences": [r for r in rows if status == "all" or r["status"] == status],
+            "counts": counts}
+
+
+class ExperienceNew(BaseModel):
+    details: dict
+    limits: dict
+    prices: dict[str, dict]
+    channels: list[Seats]
+
+
+LIMITS = {"floor_price": (0.01, 10000), "max_move_pct": (0, 100)}
+
+
+def _limit_problems(limits: dict) -> tuple[dict, list[dict]]:
+    clean = {"max_move_pct": 15.0, "caution": "balanced"}
+    problems = []
+    for field, value in limits.items():
+        name = f"limits.{field}"
+        if field in LIMITS:
+            lo, hi = LIMITS[field]
+            if not isinstance(value, (int, float)) or isinstance(value, bool) or not lo <= value <= hi:
+                problems.append({"field": name, "error": "out_of_range",
+                                 "detail": f"a number from {lo:g} to {hi:g}"})
+            else:
+                clean[field] = round(float(value), 2)
+        elif field == "caution":
+            if value not in caution.K:
+                problems.append({"field": name, "error": "bad_caution",
+                                 "detail": "conservative, balanced or aggressive"})
+            else:
+                clean[field] = value
+        else:
+            problems.append({"field": name, "error": "unknown_field"})
+    if "floor_price" not in clean and not any(p["field"] == "limits.floor_price" for p in problems):
+        problems.append({"field": "limits.floor_price", "error": "required"})
+    return clean, problems
+
+
+@router.post("/experiences")
+def add_experience(body: ExperienceNew) -> dict:
+    """A new experience with its three price lists and its seats per channel; no appointments
+    until she adds a series."""
+    problems = []
+    required = ("title", "duration_min", "max_participants", "operating_months")
+    problems += [{"field": f"details.{f}", "error": "required"}
+                 for f in required if f not in body.details]
+    defaults = {"min_participants": 1, "max_participants": body.details.get("max_participants")}
+    if not isinstance(defaults["max_participants"], int):
+        defaults["max_participants"] = 1
+    details, more = _detail_problems(body.details, defaults)
+    problems += more
+    limits, more = _limit_problems(body.limits)
+    problems += more
+
+    floor = {"floor_price": limits.get("floor_price", 0)}
+    prices, more = _price_problems(body.prices, {k: {} for k in KINDS}, floor)
+    problems += more
+    for kind in KINDS:
+        for unit in UNITS:
+            if unit not in (body.prices.get(kind) or {}):
+                problems.append({"field": f"prices.{kind}.{unit}", "error": "required"})
+
+    capacity = details.get("max_participants", 0)
+    seats, more = _seat_problems(body.channels, {}, _channels(db.query), capacity)
+    problems += more
+    if problems:
+        raise HTTPException(400, {"error": "invalid_experience", "fields": problems})
+
+    details.setdefault("min_participants", 1)
+    with db.transaction() as write:
+        tz = write("select timezone from spreeblick.vendors where id = %(vendor)s::uuid",
+                   db.VENDOR)[0]["timezone"]
+        eid = str(write(
+            """insert into spreeblick.experiences
+                 (title, duration_min, max_participants, min_participants, operating_months,
+                  timezone, floor_price, max_move_pct, caution)
+               values (%(title)s, %(duration_min)s, %(max_participants)s, %(min_participants)s,
+                       %(operating_months)s, %(tz)s, %(floor_price)s, %(max_move_pct)s,
+                       %(caution)s)
+               returning id""", {**details, **limits, "tz": tz})[0]["id"])
+        for kind in KINDS:
+            pl = write("""insert into spreeblick.price_lists (experience_id, kind, label)
+                          values (%(e)s::uuid, %(k)s, %(l)s) returning id""",
+                       {"e": eid, "k": kind,
+                        "l": f"{details['title']} — {kind.replace('_', '-')}"})[0]["id"]
+            for unit, value in prices[kind].items():
+                write("""insert into spreeblick.prices (price_list_id, entry_unit, value)
+                         values (%(p)s::uuid, %(u)s, %(v)s)""",
+                      {"p": pl, "u": UNITS[unit], "v": value})
+        for cid, q in seats.items():
+            write("""insert into spreeblick.channel_allocations
+                       (experience_id, channel_id, quota_seats, valid_from)
+                     values (%(e)s::uuid, %(c)s::uuid, %(q)s, current_date)""",
+                  {"e": eid, "c": cid, "q": q})
+        _log(write, plan_item_id=None, action="add_experience", before=None,
+             after={"experience_id": eid, "title": details["title"]})
+        out = _read(write, eid)
+    return {**out, "notes": [NO_HISTORY_NOTE]}
+
+
+class StatusEdit(BaseModel):
+    status: str
+
+
+@router.patch("/experiences/{experience_id}/status")
+def set_status(experience_id: str, body: StatusEdit) -> dict:
+    """Deactivate or reactivate. Appointments, prices and seats stay as they are."""
+    if body.status not in ("active", "inactive"):
+        raise HTTPException(400, {"error": "bad_status", "allowed": ["active", "inactive"]})
+    exp = _experience(db.query, experience_id)
+    if exp["status"] != body.status:
+        with db.transaction() as write:
+            write("update spreeblick.experiences set status = %(s)s where id = %(e)s::uuid",
+                  {"s": body.status, "e": experience_id})
+            _log(write, plan_item_id=None, action="set_experience_status",
+                 before={"status": exp["status"]},
+                 after={"experience_id": experience_id, "status": body.status})
+    notes = (["Its appointments, prices and seats stay as they are. Plans and goals leave it "
+              "out, and saved proposals for it are refused when applied. Its past bookings stay "
+              "on your dashboard and history."]
+             if body.status == "inactive" else
+             ["Plans and goals include it again from your next plan."])
+    return {"experience_id": experience_id, "status": body.status, "notes": notes}

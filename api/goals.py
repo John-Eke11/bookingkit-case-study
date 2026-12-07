@@ -16,7 +16,7 @@ def read_goals(year: int = Query(...), month: int = Query(...)) -> dict:
         """select g.id, g.experience_id, e.title, g.month, g.target_revpas
              from spreeblick.goals g
              join spreeblick.experiences e on e.id = g.experience_id
-            where g.month = %(mo)s::date
+            where g.month = %(mo)s::date and e.status = 'active'
             order by e.title""",
         {"mo": db.month_start(y, m)},
     )
@@ -24,7 +24,7 @@ def read_goals(year: int = Query(...), month: int = Query(...)) -> dict:
     without_goal = db.query(
         """select e.id as experience_id, e.title
              from spreeblick.experiences e
-            where e.vendor_id = %(vendor)s::uuid
+            where e.vendor_id = %(vendor)s::uuid and e.status = 'active'
               and exists (select 1 from spreeblick.history h
                            where h.experience_id = e.id
                              and extract(year from h.local_date) = %(by)s
@@ -54,6 +54,11 @@ def create_goal(body: CreateGoal) -> dict:
             "error": "goal_month_not_plannable",
             "detail": f"goals are created for 2027 only; {y} has no later year to plan",
         })
+    exp = db.query_one("select status from spreeblick.experiences where id = %(e)s::uuid",
+                       {"e": body.experience_id})
+    if exp and exp["status"] != "active":
+        raise HTTPException(409, {"error": "experience_inactive",
+                                  "detail": "reactivate the experience to set a goal for it"})
     baseline = db.query_one(
         """select count(*)::int as n from spreeblick.history
             where extract(year from local_date) = 2026

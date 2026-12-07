@@ -68,6 +68,8 @@ storage/
 evals/                      model tests and the CI gate
 tests/                      unit and database tests, same folders as the code
 scripts/model_changed.sh    decides whether a change needs the eval gate
+scripts/reset_seed.py       puts the account back to its starting data
+scripts/seed/               the starting data it restores
 ```
 
 ## How a plan is made
@@ -219,9 +221,19 @@ Database tests run inside a transaction that's rolled back, so they leave no dat
 ## Managing an experience
 
 ```
-GET   /api/experiences/manage   details, price lists by season, and seats per channel
-PATCH /api/experiences/manage   edit details, prices and seats per channel
+GET   /api/experiences                     experiences by status: active, inactive or all
+POST  /api/experiences                     add an experience with its prices and seats
+PATCH /api/experiences/{id}/status         make an experience inactive, or active again
+GET   /api/experiences/manage              details, price lists by season, and seats per channel
+PATCH /api/experiences/manage              edit details, prices and seats per channel
 ```
+
+- Experiences can't be deleted, only made inactive. An inactive experience leaves plans and
+  goals, and a saved proposal for it is refused when applied. Its appointments, prices and
+  seats stay as they are, and its past bookings stay on the dashboard and history.
+- A new experience needs all three price lists and at least one channel. It starts with no
+  appointments and no history, and says so: plans won't propose changes for it until it has
+  a season of bookings.
 
 - An edit is all-or-nothing, like the profile: every failing field is named.
 - An adult price can't go below the experience's floor price. A price list further from
@@ -307,6 +319,16 @@ uvicorn main:app --reload
 
 `ALLOWED_ORIGINS` lists the frontend addresses allowed to call the API. If it's empty, none
 are allowed. The full API is at `/docs`.
+
+To put the account back to its starting data, for example after testing:
+
+```bash
+.venv/bin/python -m scripts.reset_seed restore --yes
+```
+
+It restores the business, channels, seasons, experiences, prices, seats, appointments, goals
+and notes row for row, removes anything added since, and erases plans, plan runs and the
+audit log. Past bookings are kept. `snapshot` saves the current data as the new start.
 
 ## Limits and monitoring
 

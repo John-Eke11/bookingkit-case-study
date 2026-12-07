@@ -23,7 +23,7 @@ def _candidate_id(*parts: str) -> str:
 def _experiences() -> list[dict]:
     return db.query(
         """select id, title, caution, max_participants from spreeblick.experiences
-            where vendor_id = %(vendor)s::uuid order by title""",
+            where vendor_id = %(vendor)s::uuid and status = 'active' order by title""",
         db.VENDOR,
     )
 
@@ -70,7 +70,8 @@ def build(target_year: int, target_month: int) -> dict:
 
     exp_metrics = sales.experience_metrics(base_year, month)
     channels_by = {m["experience_id"]: m["channel_count"] for m in exp_metrics}
-    slots = sales.slot_metrics(base_year, month)
+    active = {str(e["id"]) for e in exps}
+    slots = [s for s in sales.slot_metrics(base_year, month) if str(s["experience_id"]) in active]
 
     # Layer 2 -> Layer 3 -> rollup
     fired = performance.evaluate(slots, comparable, caution_by, channels_by, overrides)

@@ -19,7 +19,7 @@ def context_for(plan: dict, insights: list[dict]) -> dict:
     goals = db.query(
         """select g.experience_id, e.title, g.target_revpas
              from spreeblick.goals g join spreeblick.experiences e on e.id = g.experience_id
-            where g.month = %(mo)s::date""",
+            where g.month = %(mo)s::date and e.status = 'active'""",
         {"mo": db.month_start(target["year"], target["month"])},
     )
     bands = {e["title"]: (season.baseline_for(e["id"], target["month"]) or {}).get("band")

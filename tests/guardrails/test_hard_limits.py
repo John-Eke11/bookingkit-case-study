@@ -7,7 +7,8 @@ from guardrails import hard_limits
 def _setup(monkeypatch, *, standard=20.0, target=20.0, floor=10.0, max_move=15.0,
            caution="balanced", min_bookings=20):
     limits = {"floor_price": floor, "max_move_pct": max_move, "caution": caution,
-              "excluded_from_automation": False, "operating_months": [6, 7, 8],
+              "excluded_from_automation": False, "status": "active",
+              "operating_months": [6, 7, 8],
               "max_participants": 30}
     prices = {"standard": standard, "peak": target}
     monkeypatch.setattr(hard_limits, "_limits", lambda eid: limits)

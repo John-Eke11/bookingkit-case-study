@@ -19,7 +19,7 @@ def _price(experience_id: str, kind: str) -> dict | None:
 def _limits(experience_id: str) -> dict:
     return db.query_one(
         """select floor_price, max_move_pct, caution, excluded_from_automation,
-                  operating_months, max_participants
+                  operating_months, max_participants, status
              from spreeblick.experiences where id = %(e)s::uuid""",
         {"e": experience_id},
     )
@@ -47,6 +47,10 @@ def apply_guardrails(candidate: dict, target_month: int,
     lim = _limits(eid)
     if lim is None:
         return _reject("experience_exists", f"no experience {eid}")
+
+    if lim["status"] != "active":
+        return _reject("experience_inactive",
+                       "this experience is inactive; reactivate it to apply changes to it")
 
     # 6 — excluded_from_automation
     if lim["excluded_from_automation"]:

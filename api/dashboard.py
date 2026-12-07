@@ -21,6 +21,9 @@ def dashboard(year: int = Query(...), month: int = Query(...)) -> dict:
         )
     }
 
+    status = {r["id"]: r["status"] for r in db.query(
+        "select id, status from spreeblick.experiences where vendor_id = %(vendor)s::uuid",
+        db.VENDOR)}
     out = []
     for e in experiences:
         g = goals.get(e["experience_id"])
@@ -29,6 +32,7 @@ def dashboard(year: int = Query(...), month: int = Query(...)) -> dict:
         out.append({
             "experience_id": e["experience_id"],
             "title": e["experience"],
+            "status": status.get(e["experience_id"], "active"),
             "capacity_seats": e["capacity_seats"],
             "seats_sold": e["seats_sold"],
             "fill_rate": e["fill_rate"],
