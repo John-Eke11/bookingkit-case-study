@@ -63,7 +63,7 @@ storage/
 
 evals/                      model tests and the CI gate
 tests/                      unit and database tests, same folders as the code
-scripts/smoke.py            checks a deploy is live
+scripts/model_changed.sh    decides whether a change needs the eval gate
 ```
 
 ## How a plan is made
@@ -177,8 +177,6 @@ Where the gate runs:
 - **GitHub Actions** (`.github/workflows/ci.yml`): the same, on every push. Needs the
   `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` repository secrets.
 - **Render** only deploys `main` after CI passes.
-- **After deploy** (`.github/workflows/smoke.yml`): waits for the new version to go live,
-  then calls the main endpoints once.
 
 ### Tests
 
@@ -188,7 +186,6 @@ Where the gate runs:
 | API responses the frontend relies on | `tests/api/` | partly the database |
 | Seeded data, apply and undo | `tests/rules/`, `tests/actions/`, `tests/storage/` | the database, rolled back after |
 | Model quality | `evals/` | Bedrock |
-| Live service | `scripts/smoke.py` | the deployed URL |
 
 Database tests run inside a transaction that's rolled back, so they leave no data behind.
 
