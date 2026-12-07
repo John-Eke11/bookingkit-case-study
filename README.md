@@ -111,7 +111,10 @@ Key design choices:
 | 3 | If several rules fire on one slot, keep one: `unexposed` > `dependent` > `underpriced` > `quiet` |
 
 Each experience has a caution level (conservative, balanced, aggressive) that makes the
-rules stricter or looser. It never loosens a hard limit.
+rules stricter or looser. It never loosens a hard limit. `GET /api/experiences/settings`
+shows, for each threshold, the standard value, the operator's own value and the value a
+plan uses after caution. Caution never raises a minimum share above 100%, so at conservative
+a rule needing a high fill still fires on a sold-out departure.
 
 `unexposed` moves 20% of capacity, rounded up, off an experience's only channel onto the
 cheapest channel that is active, fully integrated and not yet used by that experience. If no

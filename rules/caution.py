@@ -25,6 +25,9 @@ def apply(thresholds: dict, caution: str) -> dict:
             continue
         value = float(out[name])
         out[name] = value * k if name.startswith("min_") else value / k
+        # A share can't pass 100%: at most, a departure must sell out.
+        if name.startswith("min_") and "days" not in name:
+            out[name] = min(out[name], 1.0)
 
     if "min_bookings" in out:
         stored = float(out["min_bookings"])

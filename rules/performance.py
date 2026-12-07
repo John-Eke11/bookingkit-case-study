@@ -26,6 +26,16 @@ def _effective(stored: dict[str, dict], code: str, caution: str,
     return caution_mod.apply(t, caution)
 
 
+RULES = ("quiet", "dependent", "underpriced", "unexposed")
+
+
+def in_use(caution: str, overrides: dict | None = None,
+           stored: dict[str, dict] | None = None) -> dict[str, dict]:
+    """Each rule's thresholds as a run applies them: stored, then overrides, then caution."""
+    stored = stored if stored is not None else _all_thresholds()
+    return {code: _effective(stored, code, caution, overrides) for code in RULES}
+
+
 def _quiet(slot: dict, t: dict) -> dict | None:
     peer = slot.get("peer_mean_fill_rate_within_experience")
     if peer in (None, 0):
@@ -111,8 +121,7 @@ def evaluate(slots: list[dict], comparable: set[tuple[str, str]],
         channels = channel_count_by_experience.get(eid, 0)
 
         if eid not in effective:
-            effective[eid] = {code: _effective(stored, code, caution, overrides)
-                              for code in ("quiet", "dependent", "underpriced", "unexposed")}
+            effective[eid] = in_use(caution, overrides, stored)
         t = effective[eid]
 
         fired = {

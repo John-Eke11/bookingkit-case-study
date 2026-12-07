@@ -13,7 +13,7 @@ STORED = {
 
 def test_conservative_tightens_min_and_max_in_opposite_directions():
     c = caution.apply(STORED, "conservative")
-    assert c["min_fill"] == pytest.approx(1.1875)
+    assert c["min_fill"] == pytest.approx(1.0)        # 0.95 x 1.25, capped at 100%
     assert c["min_commissioned_share"] == pytest.approx(0.75)
     assert c["min_days_before_sellout"] == pytest.approx(8.75)
     # Tightening lowers a max_* threshold.
@@ -33,6 +33,13 @@ def test_a_single_multiplier_would_fail_this():
     c = caution.apply(STORED, "conservative")
     naive = STORED["max_ratio_to_peer_avg"] * caution.K["conservative"]
     assert c["max_ratio_to_peer_avg"] < STORED["max_ratio_to_peer_avg"] < naive
+
+
+def test_a_minimum_share_stops_at_100_percent_and_days_do_not():
+    c = caution.apply({**STORED, "min_commissioned_share": 0.9, "min_days_before_sellout": 20},
+                      "conservative")
+    assert c["min_fill"] == c["min_commissioned_share"] == 1.0
+    assert c["min_days_before_sellout"] == pytest.approx(25)
 
 
 def test_balanced_is_identity():

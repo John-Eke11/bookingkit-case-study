@@ -3,7 +3,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from core import config, db
-from rules import caution, comparable_slots, season
+from rules import caution, comparable_slots, performance, season
 
 router = APIRouter(prefix="/api", tags=["experiences"])
 
@@ -41,6 +41,28 @@ def prices() -> dict[str, dict]:
              join spreeblick.prices p on p.price_list_id = pl.id"""):
         (out.setdefault(str(r["experience_id"]), {}).setdefault(r["kind"], {})
             [r["entry_unit"].lower()]) = float(r["value"])
+    return out
+
+
+def _thresholds(caution_level: str, overrides: dict) -> dict:
+    """Per adjustable threshold: the standard value, the operator's own, and the value a
+    plan uses after caution."""
+    stored = performance._all_thresholds()
+    used = performance.in_use(caution_level, overrides, stored)
+    out: dict = {}
+    for code, ranges in THRESHOLD_RANGES.items():
+        rule = {}
+        for name, (lo, hi) in ranges.items():
+            rule[name] = {
+                "standard": stored[code][name],
+                "yours": ((overrides.get(code) or {}).get("thresholds") or {}).get(name),
+                "in_use": round(float(used[code][name]), 4),
+                "range": [lo, hi],
+                "unit": "days" if "days" in name else "share",
+            }
+        out[code] = {"thresholds": rule,
+                     "min_bookings": {"standard": stored[code].get("min_bookings"),
+                                      "in_use": used[code].get("min_bookings")}}
     return out
 
 
@@ -115,6 +137,7 @@ def read_settings(experience_id: str = Query(...)) -> dict:
         "where experience_id = %(e)s::uuid",
         {"e": experience_id},
     )
+    overrides = (s or {}).get("rule_overrides") or {}
     return {
         "experience_id": e["id"], "title": e["title"],
         "limits": {
@@ -126,8 +149,14 @@ def read_settings(experience_id: str = Query(...)) -> dict:
         },
         "rules": {
             "season_map": (s or {}).get("season_map") or season.DEFAULT_SEASON_MAP,
-            "overrides": (s or {}).get("rule_overrides") or {},
+            "overrides": overrides,
             "allowed_ranges": THRESHOLD_RANGES,
+            "thresholds": _thresholds(e["caution"], overrides),
+            "caution_effect": {
+                "factor": caution.K[e["caution"]],
+                "min_bookings_factor": caution.MIN_BOOKINGS_FACTOR[e["caution"]],
+                "price_move_share": caution.MOVE_SHARE[e["caution"]],
+            },
         },
     }
 

@@ -252,3 +252,28 @@ def test_a_goal_is_created_edited_and_deleted_as_the_operators_own(rollback_db):
     assert client.delete(f"/api/goals/{goal_id}").status_code == 200
     goals = client.get("/api/goals", params={"year": 2027, "month": 7}).json()["goals"]
     assert goal_id not in {g["id"] for g in goals}
+
+
+@pytest.mark.db
+def test_settings_explain_each_threshold_as_a_plan_uses_it(rollback_db):
+    from core import db
+
+    potsdam = db.query_one(
+        "select id from spreeblick.experiences where caution = 'conservative' limit 1")
+    if potsdam is None:
+        pytest.skip("no conservative experience seeded")
+    eid = str(potsdam["id"])
+    body = client.get("/api/experiences/settings", params={"experience_id": eid}).json()
+    t = body["rules"]["thresholds"]
+    fill = t["underpriced"]["thresholds"]["min_fill"]
+    assert fill["standard"] == 0.95 and fill["yours"] is None
+    assert fill["in_use"] == pytest.approx(1.0)    # capped: only a sell-out qualifies
+    assert t["quiet"]["thresholds"]["max_ratio_to_peer_avg"]["in_use"] == pytest.approx(0.48)
+    assert t["underpriced"]["thresholds"]["min_days_before_sellout"]["unit"] == "days"
+    assert body["rules"]["caution_effect"]["factor"] == 1.25
+
+    saved = client.post("/api/experiences/settings", json={
+        "experience_id": eid,
+        "rule_overrides": {"unexposed": {"thresholds": {"max_fill": 0.5}}}}).json()
+    mf = saved["rules"]["thresholds"]["unexposed"]["thresholds"]["max_fill"]
+    assert mf["yours"] == 0.5 and mf["in_use"] == pytest.approx(0.4)
