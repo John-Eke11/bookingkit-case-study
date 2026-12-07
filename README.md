@@ -24,6 +24,7 @@ api/                        HTTP endpoints, one file per screen
   plan.py                   start a plan and check on it
   apply.py                  approve, apply and undo changes
   profile.py                the business's details, channels and season bands
+  manage.py                 an experience's details, prices and seats per channel
   ops.py                    operating metrics
 
 metrics/
@@ -213,6 +214,27 @@ Where the gate runs:
 | Model quality | `evals/` | Bedrock |
 
 Database tests run inside a transaction that's rolled back, so they leave no data behind.
+
+## Managing an experience
+
+```
+GET   /api/experiences/manage   details, price lists by season, and seats per channel
+PATCH /api/experiences/manage   edit details, prices and seats per channel
+```
+
+- An edit is all-or-nothing, like the profile: every failing field is named.
+- An adult price can't go below the experience's floor price. A price list further from
+  the standard list than the maximum price move is saved, with a note that plans won't
+  propose it.
+- Seats per channel can't add up to more than the experience's capacity; the rest show as
+  unallocated. Seats a plan set on single appointments count too.
+- A channel switched off keeps its seats but can't be given new ones.
+- A new capacity applies to planned appointments still at the old one. Past appointments
+  keep theirs.
+- Edits are logged as hers, not a plan's, and the calendar lists them. A saved proposal
+  that assumed the old prices or seats is refused when applied.
+- Timezone, floor price, maximum move and caution are not edited here: the first is fixed,
+  the rest are in the experience settings.
 
 ## Approving and applying changes
 

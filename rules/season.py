@@ -4,8 +4,8 @@ from core import db
 DEFAULT_SEASON_MAP = {"low": "off_peak", "mid": "standard", "high": "peak"}
 
 
-def band_for(month: int, experience_id: str | None = None) -> str | None:
-    """The season band for an experience and month."""
+def bands_by_month(experience_id: str | None = None) -> dict[int, str | None]:
+    """The season band of each month for an experience; its own bands win over the account's."""
     rows = db.query(
         """select band, experience_id, month_from, month_to
              from spreeblick.seasons
@@ -14,14 +14,21 @@ def band_for(month: int, experience_id: str | None = None) -> str | None:
         {"v": db.VENDOR["vendor"], "e": experience_id},
     )
 
-    def covers(r: dict) -> bool:
+    def covers(r: dict, month: int) -> bool:
         lo, hi = r["month_from"], r["month_to"]
         return lo <= month <= hi if lo <= hi else (month >= lo or month <= hi)
 
-    matches = [r for r in rows if covers(r)]
-    specific = [r for r in matches if r["experience_id"] is not None]
-    chosen = specific or matches
-    return chosen[0]["band"] if chosen else None
+    out = {}
+    for month in range(1, 13):
+        matches = [r for r in rows if covers(r, month)]
+        chosen = [r for r in matches if r["experience_id"] is not None] or matches
+        out[month] = chosen[0]["band"] if chosen else None
+    return out
+
+
+def band_for(month: int, experience_id: str | None = None) -> str | None:
+    """The season band for an experience and month."""
+    return bands_by_month(experience_id)[month]
 
 
 def season_map(experience_id: str) -> dict:

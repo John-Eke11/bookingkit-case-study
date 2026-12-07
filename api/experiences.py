@@ -151,6 +151,18 @@ def _changes_by_date(experience_id: str, date_ids: list,
     return out
 
 
+def _experience_changes(experience_id: str) -> list[dict]:
+    """Her edits to the whole experience (details, prices, seats), newest first."""
+    return [{"audit_log_id": r["id"], "what": r["action"].removeprefix("edit_"),
+             "applied_at": r["applied_at"], "changes": (r["payload_after"] or {}).get("changes")}
+            for r in db.query(
+                """select id, action, payload_after, applied_at from spreeblick.audit_log
+                    where reverted_at is null
+                      and action in ('edit_experience', 'edit_prices', 'edit_channel_seats')
+                      and payload_after->>'experience_id' = %(e)s
+                    order by applied_at desc""", {"e": str(experience_id)})]
+
+
 @router.get("/experiences/calendar")
 def calendar(experience_id: str = Query(...), month: int = Query(...)) -> dict:
     base_year, plan_year = config.YEARS
@@ -198,6 +210,7 @@ def calendar(experience_id: str = Query(...), month: int = Query(...)) -> dict:
         "baseline": shape(baseline, True),
         "planned": shape(planned, False),
         "gate": {"added": diff["added"], "dropped": diff["dropped"]},
+        "experience_changes": _experience_changes(exp["id"]),
     }
 
 
