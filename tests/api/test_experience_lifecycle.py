@@ -104,6 +104,10 @@ def test_an_inactive_experience_leaves_plans_and_goals_but_keeps_its_setup(rollb
 
     dash = client.get("/api/dashboard", params={"year": 2026, "month": 6}).json()
     assert {e["title"]: e["status"] for e in dash["experiences"]}[STREET_ART] == "inactive"
+    rows = client.get("/api/history", params={"year": 2026, "month": 6, "experience_id": eid,
+                                              "page_size": 5}).json()["rows"]
+    assert rows and {(r["experience_id"], r["experience_status"]) for r in rows} == {
+        (eid, "inactive")}
     after = client.get("/api/experiences/manage", params={"experience_id": eid}).json()
     assert {**after, "status": "active"} == before
 

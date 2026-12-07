@@ -51,7 +51,8 @@ def history(
         select b.id                                      as booking_id,
                b.created_at,
                h.local_date, h.weekday, h.slot_time,
-               h.experience,
+               h.experience_id, h.experience,
+               e.status                                  as experience_status,
                c.name                                    as channel,
                c.commission_pct,
                b.entry_unit, b.quantity, b.unit_price_paid,
@@ -64,6 +65,7 @@ def history(
           from spreeblick.bookings b
           join spreeblick.history  h on h.date_id = b.date_id
           join spreeblick.channels c on c.id      = b.channel_id
+          join spreeblick.experiences e on e.id   = h.experience_id
          {_FILTER}
          order by b.created_at desc
          limit %(limit)s offset %(offset)s

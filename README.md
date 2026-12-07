@@ -230,7 +230,8 @@ PATCH /api/experiences/manage              edit details, prices and seats per ch
 
 - Experiences can't be deleted, only made inactive. An inactive experience leaves plans and
   goals, and a saved proposal for it is refused when applied. Its appointments, prices and
-  seats stay as they are, and its past bookings stay on the dashboard and history.
+  seats stay as they are, and its past bookings stay on the dashboard and history, where
+  each row carries the experience's status.
 - A new experience needs all three price lists and at least one channel. It starts with no
   appointments and no history, and says so: plans won't propose changes for it until it has
   a season of bookings.
