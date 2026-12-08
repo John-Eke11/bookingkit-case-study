@@ -56,7 +56,6 @@ _DEPARTURE_CTES = f"""
     chan as (
       select d.date_id,
              count(*)::int as n_bookings,
-             avg(extract(epoch from (d.local_date::timestamptz - b.created_at)) / 86400.0) as mean_lead,
              count(*) filter (where b.status in ('cancelled','no_show'))::numeric
                / nullif(count(*), 0) as cancel_rate
         from dep d
@@ -95,7 +94,6 @@ def slot_metrics(year: int, month: int, experience_id: str | None = None) -> lis
                        / nullif(sum(d.capacity), 0), 4)          as revpas,
                  round(sum(bk.net_commissioned)
                        / nullif(sum(bk.net_revenue), 0), 4)      as commissioned_share,
-                 round(avg(ch.mean_lead)::numeric, 2)            as mean_lead_time_days,
                  round(avg(ch.cancel_rate)::numeric, 4)          as cancellation_rate,
                  -- selling out on the day counts as 0 days, not hours past midnight
                  round(avg(case when so.dts < 0 then 0 else so.dts end)::numeric, 2)

@@ -60,7 +60,6 @@ def history(
                round(b.quantity * b.unit_price_paid
                      * (1 - c.commission_pct / 100.0), 2) as net,
                b.status,
-               (h.local_date - b.created_at::date)::int  as lead_time_days,
                count(*) over ()::int                     as total
           from spreeblick.bookings b
           join spreeblick.history  h on h.date_id = b.date_id
