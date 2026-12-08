@@ -170,6 +170,7 @@ def _operator_text(response: dict) -> list[tuple[str, Any, str | None]]:
     out = []
     for e in response.get("by_experience", []):
         out.append(("experience_id", e.get("experience_id"), e.get("summary")))
+        out.append(("experience_id", e.get("experience_id"), e.get("goal")))
         out += [("candidate_id", s.get("candidate_id"), s.get("reasoning"))
                 for s in e.get("selected", [])]
         out += [("candidate_id", d.get("candidate_id"), d.get("why"))
@@ -212,9 +213,35 @@ def wrongly_dropped(candidates: list[dict], dropped: list[dict]) -> list[str]:
     return sorted(mandatory & _ids(dropped))
 
 
+def goal_notes(candidates: list[dict], response: dict, insights: list[dict] | None,
+               goals: list[dict]) -> list[dict]:
+    """A goal note for every experience with a goal, citing only that experience's figures."""
+    by_exp = {str(e.get("experience_id")): e for e in response.get("by_experience", [])}
+    problems = []
+    for g in goals:
+        eid = str(g["experience_id"])
+        note = (by_exp.get(eid) or {}).get("goal") or ""
+        if not note.strip():
+            problems.append({"kind": "missing_goal_note", "experience_id": eid,
+                             "what": f"{g['experience']} has a goal but no goal note",
+                             "fix": "write its goal note from its GOALS entry"})
+            continue
+        sources = [g] + [[c.get("evidence", {}), c.get("payload", {})] for c in candidates
+                         if str(c.get("experience_id")) == eid]
+        sources += [i.get("figures_used", {}) for i in (insights or [])
+                    if str(i.get("experience_id")) == eid and i.get("grounded")]
+        bad = invented_numerals(note, sources)
+        if bad:
+            problems.append({"kind": "unsupported_figure", "experience_id": eid,
+                             "what": f"goal note numerals not in its figures: {', '.join(bad)}"})
+    return problems
+
+
 def check(candidates: list[dict], response: dict,
-          insights: list[dict] | None = None, typed_names: Iterable[str] = ()) -> dict:
+          insights: list[dict] | None = None, typed_names: Iterable[str] = (),
+          goals: Iterable[dict] = ()) -> dict:
     """Run every check. Returns {ok, problems}."""
+    goals = list(goals)
     selected = [s for e in response.get("by_experience", []) for s in e.get("selected", [])]
     dropped = [d for e in response.get("by_experience", []) for d in e.get("dropped", [])]
     by_id = {str(c["candidate_id"]): c for c in candidates}
@@ -269,6 +296,8 @@ def check(candidates: list[dict], response: dict,
         if cand is None:
             continue
         allowed_sources = [cand.get("evidence", {}), cand.get("payload", {})]
+        allowed_sources += [g for g in goals
+                            if str(g["experience_id"]) == str(cand.get("experience_id"))]
         for ins in (insights or []):
             if ins.get("experience_id") == cand.get("experience_id") and ins.get("grounded"):
                 allowed_sources.append(ins.get("figures_used", {}))
@@ -277,4 +306,5 @@ def check(candidates: list[dict], response: dict,
             problems.append({"kind": "unsupported_figure", "candidate_id": cid,
                              "what": f"numerals not in the evidence: {', '.join(bad)}"})
 
+    problems += goal_notes(candidates, response, insights, goals)
     return {"ok": not problems, "problems": problems}

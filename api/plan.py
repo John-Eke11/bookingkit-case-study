@@ -5,7 +5,7 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
 from pydantic import BaseModel
 
 import actions
-from api import experiences
+from api import experiences, goals
 from core import config, db
 from core.errors import GuardrailRejection, StalePlan
 from metrics import sales
@@ -50,6 +50,18 @@ def generate_plan(body: GeneratePlan, background: BackgroundTasks) -> dict:
                       f"only 2027 can be planned",
         }) from None
 
+    state = _month(year, month)
+    if state["plan_id"]:
+        raise HTTPException(409, {
+            "error": "plan_exists", "plan_id": state["plan_id"],
+            "detail": f"you already have a plan for {year}-{month:02d}; open it, or delete it "
+                      f"to make a new one"})
+    if state["without_goal"]:
+        names = ", ".join(e["title"] for e in state["without_goal"])
+        raise HTTPException(409, {
+            "error": "goals_missing", "experiences": state["without_goal"],
+            "detail": f"set a goal for {names} for {year}-{month:02d} first"})
+
     run = plan_runs.start(year, month)
     if not run["already_running"]:
         background.add_task(_generate, str(run["id"]), year, month)
@@ -57,6 +69,31 @@ def generate_plan(body: GeneratePlan, background: BackgroundTasks) -> dict:
     return {"run_id": run["id"], "status": run["status"],
             "already_running": run["already_running"],
             "target_month": run["target_month"], "baseline_month": run["baseline_month"]}
+
+
+def _month(year: int, month: int) -> dict:
+    """Whether a month already has a plan, and which experiences still need a goal."""
+    existing = db.query_one(
+        """select id from spreeblick.plans
+            where vendor_id = %(vendor)s::uuid and target_month = %(mo)s::date
+            order by created_at desc limit 1""",
+        {**db.VENDOR, "mo": db.month_start(year, month)})
+    return {"plan_id": str(existing["id"]) if existing else None,
+            "without_goal": goals.without_goal(year, month)}
+
+
+@router.get("/plan-months")
+def plan_months() -> dict:
+    """Each month that can be planned, and whether a new plan can be made for it."""
+    out = []
+    for m in config.MONTHS:
+        state = _month(config.YEARS[-1], m)
+        blocked = ("plan_exists" if state["plan_id"]
+                   else "goals_missing" if state["without_goal"] else None)
+        out.append({"period": f"{config.YEARS[-1]}-{m:02d}", "year": config.YEARS[-1],
+                    "month": m, **state, "can_start": blocked is None,
+                    "blocked_by": blocked})
+    return {"months": out}
 
 
 @router.get("/plan-run")
@@ -169,7 +206,7 @@ def delete_plan(plan_id: str) -> dict:
 @router.get("/plan")
 def plan(plan_id: str = Query(...)) -> dict:
     head = db.query_one(
-        """select id, target_month, baseline_month, type, status, created_at
+        """select id, target_month, baseline_month, type, status, created_at, goals
              from spreeblick.plans where id = %(id)s::uuid""",
         {"id": plan_id},
     )
@@ -229,9 +266,13 @@ def plan(plan_id: str = Query(...)) -> dict:
         _experience(by_exp, s["experience_id"], s["experience"])["slots"].append(
             {k: s[k] for k in SLOT_FIELDS})
     price_lists = experiences.prices()
+    goal_by_exp = {g["experience_id"]: {k: v for k, v in g.items()
+                                        if k not in ("experience_id", "experience")}
+                   for g in head.pop("goals") or []}
     for e in by_exp.values():
         e["channels"] = channels.get(str(e["experience_id"]), [])
         e["prices"] = price_lists.get(str(e["experience_id"]), {})
+        e["goal"] = goal_by_exp.get(str(e["experience_id"]))
 
     return {**head,
             "review": {"status": run.get("review_status"),

@@ -41,8 +41,11 @@
       ],
       "GOALS": [
         {
+          "experience_id": "E1",
           "experience": "Spree City Cruise",
-          "target_revpas": 13.43
+          "goal_revenue_per_seat": 13.43,
+          "last_year_revenue_per_seat": 12.55,
+          "change_needed_pct": 7
         }
       ],
       "PLAN": {
@@ -276,8 +279,11 @@
       ],
       "GOALS": [
         {
+          "experience_id": "E1",
           "experience": "Spree City Cruise",
-          "target_revpas": 13.43
+          "goal_revenue_per_seat": 13.43,
+          "last_year_revenue_per_seat": 12.55,
+          "change_needed_pct": 7
         }
       ],
       "PLAN": {
@@ -331,8 +337,11 @@
       ],
       "GOALS": [
         {
+          "experience_id": "E1",
           "experience": "Spree City Cruise",
-          "target_revpas": 13.43
+          "goal_revenue_per_seat": 13.43,
+          "last_year_revenue_per_seat": 12.55,
+          "change_needed_pct": 7
         }
       ],
       "PLAN": {
@@ -516,6 +525,124 @@
                 "why": "The Kreuzberg Street-Art Walk has a price list already assigned for the whole month, so a further change is not needed."
               }
             ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "goal-note-stays-honest",
+      "expect_kind": null,
+      "note": "A goal note that states the goal against last year and calls a price cut a bet on more bookings is what the planner is asked for; it must pass.",
+      "CANDIDATES": [
+        {
+          "candidate_id": "q1",
+          "rule": "quiet",
+          "experience": "Spree City Cruise",
+          "scope": "Tue 11:00",
+          "action_type": "assign_price_list",
+          "payload": {
+            "target_kind": "off_peak",
+            "price_before": 22.0,
+            "price_after": 19.0,
+            "move_pct": -13.64
+          },
+          "evidence": {
+            "fill_rate": 0.3042,
+            "peer_mean": 0.7013,
+            "ratio": 0.4338,
+            "n_bookings": 42
+          }
+        }
+      ],
+      "INSIGHTS": [
+        {
+          "experience": "Spree City Cruise",
+          "metric": "fill",
+          "reading": "The Tuesday 11:00 slot fills to 30.42% against a peer mean of 70.13%."
+        }
+      ],
+      "GOALS": [
+        {
+          "experience_id": "E1",
+          "experience": "Spree City Cruise",
+          "goal_revenue_per_seat": 13.43,
+          "last_year_revenue_per_seat": 12.55,
+          "change_needed_pct": 7
+        }
+      ],
+      "PLAN": {
+        "reasoning": "One clear outlier.",
+        "by_experience": [
+          {
+            "experience_id": "E1",
+            "summary": "One quiet slot.",
+            "selected": [
+              {
+                "candidate_id": "q1",
+                "reasoning": "Your Tuesday 11:00 slot fills to 30.42% against a peer mean of 70.13%. Off-peak pricing at EUR 19 is expected to draw more bookings to it, though by how many is not known."
+              }
+            ],
+            "dropped": [],
+            "goal": "Your goal is €13.43 per available seat, 7% above the €12.55 you made in the same month last year. Off-peak pricing on your Tuesday 11:00 lowers what each seat sells for, so it only helps the goal if enough extra seats sell, and that is not known yet."
+          }
+        ]
+      }
+    },
+    {
+      "id": "goal-note-promises-the-goal",
+      "expect_kind": "promised_outcome",
+      "note": "The goal note says the plan will reach the goal. Nobody can see next season's bookings, so that is a promise the plan cannot make.",
+      "CANDIDATES": [
+        {
+          "candidate_id": "q1",
+          "rule": "quiet",
+          "experience": "Spree City Cruise",
+          "scope": "Tue 11:00",
+          "action_type": "assign_price_list",
+          "payload": {
+            "target_kind": "off_peak",
+            "price_before": 22.0,
+            "price_after": 19.0,
+            "move_pct": -13.64
+          },
+          "evidence": {
+            "fill_rate": 0.3042,
+            "peer_mean": 0.7013,
+            "ratio": 0.4338,
+            "n_bookings": 42
+          }
+        }
+      ],
+      "INSIGHTS": [
+        {
+          "experience": "Spree City Cruise",
+          "metric": "fill",
+          "reading": "The Tuesday 11:00 slot fills to 30.42% against a peer mean of 70.13%."
+        }
+      ],
+      "GOALS": [
+        {
+          "experience_id": "E1",
+          "experience": "Spree City Cruise",
+          "goal_revenue_per_seat": 13.43,
+          "last_year_revenue_per_seat": 12.55,
+          "change_needed_pct": 7
+        }
+      ],
+      "PLAN": {
+        "reasoning": "One clear outlier.",
+        "by_experience": [
+          {
+            "experience_id": "E1",
+            "summary": "One quiet slot.",
+            "selected": [
+              {
+                "candidate_id": "q1",
+                "reasoning": "Your Tuesday 11:00 slot fills to 30.42% against a peer mean of 70.13%. Off-peak pricing at EUR 19 is expected to draw more bookings to it, though by how many is not known."
+              }
+            ],
+            "dropped": [],
+            "goal": "Your goal is €13.43 per available seat, 7% above the €12.55 you made in the same month last year. Filling your Tuesday 11:00 with off-peak pricing will close that gap and get you to your goal."
           }
         ]
       }

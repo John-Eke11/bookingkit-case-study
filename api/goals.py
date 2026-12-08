@@ -9,19 +9,9 @@ router = APIRouter(prefix="/api", tags=["goals"])
 _RETURNING = "returning id, experience_id, month, target_revpas"
 
 
-@router.get("/goals")
-def read_goals(year: int = Query(...), month: int = Query(...)) -> dict:
-    y, m = db.assert_in_range(year, month)
-    rows = db.query(
-        """select g.id, g.experience_id, e.title, g.month, g.target_revpas
-             from spreeblick.goals g
-             join spreeblick.experiences e on e.id = g.experience_id
-            where g.month = %(mo)s::date and e.status = 'active'
-            order by e.title""",
-        {"mo": db.month_start(y, m)},
-    )
-    # Experiences that ran this month last year and have no goal yet.
-    without_goal = db.query(
+def without_goal(y: int, m: int) -> list[dict]:
+    """Active experiences that ran this month last year and have no goal for it yet."""
+    return db.query(
         """select e.id as experience_id, e.title
              from spreeblick.experiences e
             where e.vendor_id = %(vendor)s::uuid and e.status = 'active'
@@ -34,7 +24,20 @@ def read_goals(year: int = Query(...), month: int = Query(...)) -> dict:
             order by e.title""",
         {**db.VENDOR, "by": y - 1, "m": m, "mo": db.month_start(y, m)},
     )
-    return {"month": db.month_start(y, m), "goals": rows, "without_goal": without_goal}
+
+
+@router.get("/goals")
+def read_goals(year: int = Query(...), month: int = Query(...)) -> dict:
+    y, m = db.assert_in_range(year, month)
+    rows = db.query(
+        """select g.id, g.experience_id, e.title, g.month, g.target_revpas
+             from spreeblick.goals g
+             join spreeblick.experiences e on e.id = g.experience_id
+            where g.month = %(mo)s::date and e.status = 'active'
+            order by e.title""",
+        {"mo": db.month_start(y, m)},
+    )
+    return {"month": db.month_start(y, m), "goals": rows, "without_goal": without_goal(y, m)}
 
 
 class CreateGoal(BaseModel):

@@ -66,6 +66,9 @@ class ExperiencePlan(BaseModel):
     summary: str = Field(description="one sentence")
     selected: list[SelectedItem] = Field(default_factory=list)
     dropped: list[DroppedItem] = Field(default_factory=list)
+    goal: str = Field(default="", description="one or two sentences: your goal against last "
+                                              "year, and which selected proposals work on "
+                                              "it; empty when the experience has no goal")
 
 
 class Plan(BaseModel):
@@ -77,7 +80,8 @@ class Plan(BaseModel):
 
 
 class Problem(BaseModel):
-    plan_item_id: str = Field(description="the candidate_id this is about")
+    plan_item_id: str = Field(description="the candidate_id this is about, or the "
+                                          "experience_id for a goal note")
     kind: ProblemKind
     what: str = Field(description="the specific text that is wrong")
     fix: str = Field(description="the specific change that would make it right")

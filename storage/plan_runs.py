@@ -155,14 +155,20 @@ def finish(run_id: str, plan: dict, insights: list[dict], result: dict,
                 "experience_id": e["experience_id"], "why": d["why"]}
                for e in result["response"]["by_experience"] for d in e.get("dropped", [])]
 
+    notes = {str(e["experience_id"]): e.get("goal") or None
+             for e in result["response"]["by_experience"]}
+    goals = [{**g, "note": notes.get(str(g["experience_id"]))}
+             for g in result.get("goals", [])]
+
     with db.transaction() as write:
         plan_id = write(
             """insert into spreeblick.plans
-                 (vendor_id, target_month, baseline_month, type, status)
-               values (%(vendor)s::uuid, %(t)s::date, %(b)s::date, 'forward', 'draft')
+                 (vendor_id, target_month, baseline_month, type, status, goals)
+               values (%(vendor)s::uuid, %(t)s::date, %(b)s::date, 'forward', 'draft',
+                       %(g)s::jsonb)
                returning id""",
             {**db.VENDOR, "t": db.month_start(target["year"], target["month"]),
-             "b": db.month_start(base["year"], base["month"])},
+             "b": db.month_start(base["year"], base["month"]), "g": db.json_dumps(goals)},
         )[0]["id"]
 
         for i in insights:

@@ -389,3 +389,39 @@ def test_a_plan_calling_her_the_operator_is_sent_back():
               [{"candidate_id": "c2", "why": "the cap waits a cycle"}])
     kinds = [p["kind"] for p in output_checks.check(CANDS, r)["problems"]]
     assert kinds == ["third_person"]
+
+
+# --- goal notes ------------------------------------------------------------
+
+GOALS = [{"experience_id": "E1", "experience": "Cruise", "goal_revenue_per_seat": 13.43,
+          "last_year_revenue_per_seat": 12.55, "change_needed_pct": 7}]
+
+
+def _with_goal(note):
+    r = _resp([{"candidate_id": "c1", "reasoning": "fills to 30%"}],
+              [{"candidate_id": "c2", "why": "waits a cycle"}])
+    r["by_experience"][0]["goal"] = note
+    return r
+
+
+def test_an_experience_with_a_goal_needs_a_goal_note():
+    problems = output_checks.goal_notes(CANDS, _with_goal(""), [], GOALS)
+    assert [p["kind"] for p in problems] == ["missing_goal_note"]
+    assert output_checks.goal_notes(CANDS, _with_goal(""), [], []) == []
+
+
+def test_a_goal_note_cites_only_its_goal_and_its_own_proposals():
+    good = ("Your goal is €13.43 per available seat, 7% above the €12.55 you made last "
+            "year. Off-peak pricing on a slot that fills to 30% is a bet on more bookings.")
+    assert output_checks.goal_notes(CANDS, _with_goal(good), [], GOALS) == []
+    bad = output_checks.goal_notes(CANDS, _with_goal("Your goal is €14.10, and 87% of "
+                                                     "bookings pay commission."), [], GOALS)
+    assert bad[0]["kind"] == "unsupported_figure" and "14.10" in bad[0]["what"]
+    assert "87" in bad[0]["what"]
+
+
+def test_an_item_may_cite_its_experiences_goal():
+    r = _with_goal("Your goal is €13.43 per available seat.")
+    r["by_experience"][0]["selected"][0]["reasoning"] = \
+        "Fills to 30%, and your goal asks for 7% more per available seat."
+    assert output_checks.check(CANDS, r, [], goals=GOALS)["ok"] is True

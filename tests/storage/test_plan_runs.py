@@ -61,8 +61,11 @@ def test_a_cap_of_zero_stops_generation(rollback_db, monkeypatch):
 def test_the_endpoint_answers_429_with_retry_after(rollback_db, monkeypatch):
     from main import app
 
+    from api import plan as plan_api
+
     _clear_today(rollback_db)
     monkeypatch.setattr(config, "MAX_PLAN_RUNS_PER_DAY", 0)
+    monkeypatch.setattr(plan_api, "_month", lambda y, m: {"plan_id": None, "without_goal": []})
     resp = TestClient(app).post("/api/generate-plan", json={"year": 2027, "month": 6})
     assert resp.status_code == 429
     assert resp.json()["error"] == "rate_limited"

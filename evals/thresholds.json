@@ -22,5 +22,8 @@
   },
   "baseline_2026_12_07": {
     "reviewer": "8 cases after the goal-confirmation check was removed; per run 5-8/8 over 10 runs; voted 8/8 and 7/8 (fill-is-high 2/5)"
+  },
+  "baseline_2026_12_08": {
+    "reviewer": "10 cases with the two goal-note cases; per run 8-10/10 over 5 runs; voted 10/10; both goal-note cases 5/5"
   }
 }

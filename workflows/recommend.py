@@ -50,6 +50,7 @@ def _plain(response: dict) -> dict:
     """The plan with every field the operator reads in plain text."""
     for e in response.get("by_experience", []):
         e["summary"] = output_checks.plain_text(e.get("summary"))
+        e["goal"] = output_checks.plain_text(e.get("goal"))
         for s in e.get("selected", []):
             s["reasoning"] = output_checks.plain_text(s.get("reasoning"))
         for d in e.get("dropped", []):
@@ -96,7 +97,7 @@ def _rework_or_stop(state: PlanState, problems: list[dict]) -> Command:
 def _check(state: PlanState) -> Command:
     """Check node: deterministic checks on the plan."""
     det = output_checks.check(state["candidates"], state["response"], state["insights"],
-                              state.get("typed_names", ()))
+                              state.get("typed_names", ()), state["ctx"].get("GOALS", []))
     if det["ok"]:
         return Command(goto="review")
     return _rework_or_stop(state, det["problems"])
@@ -168,4 +169,4 @@ def run(plan: dict, insights: list[dict], run_id: str | None = None) -> dict:
         raise RuntimeError(f"graph ended on review_status={status!r}, which "
                            f"plan_runs.review_status does not accept")
     return {"response": final["response"], "review_status": status,
-            "review_problems": final.get("problems", [])}
+            "review_problems": final.get("problems", []), "goals": state["ctx"]["GOALS"]}

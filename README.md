@@ -85,6 +85,21 @@ scripts/seed/               the starting data it restores
    explains why. Code checks the answer, then a second model reviews it.
 4. The plan is saved (`storage/plan_runs.py`) and waits for the operator.
 
+A plan is made for one month of 2027, once per month, and only when every active experience
+that ran that month last year has a goal for it. Goals are net revenue per available seat.
+The planner sees each goal beside what the experience made per available seat in the same
+month last year, weighs its proposals against it, and writes a short goal note per
+experience: the goal against last year, and which proposals work on it. The note never
+says whether the goal will be reached. Each plan keeps the goals it was made against.
+
+```
+GET  /api/plan-months     each month that can be planned: its plan, experiences still
+                          without a goal, and whether a new plan can be started
+POST /api/generate-plan   start a plan; 409 plan_exists or goals_missing when it can't
+GET  /api/plan-run        how far a running plan has got
+GET  /api/plan            one plan: analysis, proposals and each experience's goal
+```
+
 ```
 insights:   read ──> check ──> ground ──> done      recommend:  plan ──> check ──> review ──> done
               ^        │          │                               ^        │          │

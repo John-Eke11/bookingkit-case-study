@@ -12,8 +12,8 @@ present somewhere it is allowed to come from. Code cannot tell whether a real fi
 being used to argue the wrong way. That, and the rest of this list, is yours:
 
 1. **Does each action's reasoning rest on the figure it cites?** The figure must come from
-   that candidate's evidence, from INSIGHTS, or from the candidate's own payload, and it
-   must be stated correctly. Rounding to the nearest whole number is correct: 15.79 as
+   that candidate's evidence, from INSIGHTS, from the candidate's own payload, or from its
+   experience's GOALS entry, and it must be stated correctly. Rounding to the nearest whole number is correct: 15.79 as
    "16%", and a ratio of 0.7292 as "73%". **This applies to dropped candidates too.** A drop is a
    decision the operator never sees reversed, so a drop justified by a figure that merely
    restates the finding — "no commissioned revenue, so exposure is fine" on an experience
@@ -24,6 +24,10 @@ being used to argue the wrong way. That, and the rest of this list, is yours:
    operator's costs, cash or future bookings. "This should recover the shortfall", "this
    will fill the slot" and "you can afford this" are inventions, and they are the part she
    would act on. Stating what is expected to change, and what is uncertain, is fine.
+   **This applies to each experience's `goal` note too.** It states her goal against last
+   year and names the proposals that work on it. "These changes will get you to your goal"
+   or "this closes the gap" is a promised outcome; "the peak price list raises what each
+   seat sells for" is not.
 
 You may **not**:
 - re-derive a threshold, recompute a guardrail, or question whether a rule should have fired
@@ -46,7 +50,7 @@ Return JSON with the fields in this order:
   "reasoning": "<go through the three checks in order before deciding>",
   "passed": true|false,
   "problems": [
-    { "plan_item_id": "<the candidate_id the problem is about>",
+    { "plan_item_id": "<the candidate_id the problem is about, or the experience_id for a goal note>",
       "kind": "unsupported_figure | incoherent | promised_outcome | omission",
       "what": "<the specific text that is wrong>",
       "fix": "<what the planner should do instead>" }
