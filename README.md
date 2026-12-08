@@ -350,6 +350,20 @@ GET  /api/audit-log       her decisions, ratings and every change made, newest f
 - Each type of change lives in its own file under `actions/`, with its apply and undo side
   by side.
 
+## Features coming soon
+
+The dashboard previews two features that aren't built yet: Analyze (AI insights on the
+dashboard) and Luke, the co-pilot. Opening either is counted, and what operators tell Luke
+they want help with is kept, to decide what to build first.
+
+```
+POST /api/interest   {feature: analyze|luke, message?}   an open, or a message to Luke
+GET  /api/interest   opens per feature, and every message to Luke
+```
+
+- Only Luke takes a message, up to 1,000 characters.
+- At most 500 entries a day.
+
 ## Running it
 
 ```bash
