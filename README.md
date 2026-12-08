@@ -119,8 +119,9 @@ Key design choices:
   em dashes with commas, and calls a candidate a "proposal".
 - **Checkers judge the output, not the reasoning.** The checking models see the result
   without the writer's working notes.
-- **Every failure has one clear response.** A rejected insight is rewritten with the
-  reason, a bad format is retried, and an API error stops the run. If an insight still
+- **Every failure has one clear response.** A rejected insight or plan goes back to its
+  writer with its previous version and the problem to fix, a bad format is retried, and an
+  API error stops the run. If an insight still
   isn't confirmed, it's dropped rather than shown.
 
 ### The rules

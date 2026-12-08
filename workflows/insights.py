@@ -82,7 +82,14 @@ def _read(state: InsightState) -> Command:
     user = json.dumps({"EXPERIENCE": state["experience"], "METRIC": state["metric"],
                        "FIGURES": state["figures"], **state.get("extra", {})},
                       indent=2, default=str)
-    if state.get("feedback"):
+    if state.get("feedback") and state["feedback"] != FORMAT_FEEDBACK and state.get("reading"):
+        previous = {"reading": state["reading"],
+                    "figures_used": [f.model_dump() for f in state.get("figures_used", [])]}
+        user += ("\n\nYour previous reading was rejected. Here it is:\n"
+                 + json.dumps(previous, indent=2, default=str)
+                 + "\n\nRewrite it to fix this problem, and keep what was right:\n"
+                 + state["feedback"])
+    elif state.get("feedback"):
         user += f"\n\nYour previous reading was rejected. Fix this and rewrite:\n{state['feedback']}"
 
     try:

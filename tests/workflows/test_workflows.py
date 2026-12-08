@@ -154,6 +154,35 @@ def test_a_rejection_feeds_back_the_offending_phrase_and_reason(monkeypatch):
     assert '"nearly half"' in cmd.update["feedback"]
 
 
+
+def test_a_retry_shows_the_reader_its_previous_reading_and_the_problem(monkeypatch):
+    seen = {}
+
+    def capture(role, schema, messages):
+        seen["user"] = messages[-1][1]
+        return Reading(reasoning="r", figures_used=[], reading="Fills to 30%.")
+    _stub(monkeypatch, capture)
+    state = _bundle(reading="Nearly half of seats sell.", reasoning="SCRATCHPAD",
+                    figures_used=[Figure(name="fill_rate", value=0.3042)],
+                    feedback='"nearly half": 0.3042 is about a third')
+    insights._read(state)
+    assert "Here it is" in seen["user"] and "Nearly half of seats sell." in seen["user"]
+    assert '"nearly half": 0.3042 is about a third' in seen["user"]
+    assert "SCRATCHPAD" not in seen["user"]
+
+
+def test_a_format_retry_sends_the_format_note_without_an_older_reading(monkeypatch):
+    seen = {}
+
+    def capture(role, schema, messages):
+        seen["user"] = messages[-1][1]
+        return Reading(reasoning="r", figures_used=[], reading="Fills to 30%.")
+    _stub(monkeypatch, capture)
+    insights._read(_bundle(reading="An older reading.", feedback=insights.FORMAT_FEEDBACK))
+    assert insights.FORMAT_FEEDBACK in seen["user"]
+    assert "An older reading." not in seen["user"]
+
+
 # --- recommend workflow ------------------------------------------------------
 
 CANDS = [{"candidate_id": "c1", "experience_id": "E1", "rule_code": "quiet",
