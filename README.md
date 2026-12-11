@@ -4,10 +4,11 @@ A FastAPI backend that helps a small Berlin tour operator plan next summer's pri
 sales channels, based on last summer's bookings.
 
 Rules written in code decide what to propose. Language models only write and check the
-explanations. Nothing changes until the operator approves it, and every change is logged
-and can be undone.
+explanations. Nothing changes until the operator approves it. Every change is logged, and
+can be undone through the API or by deleting the plan.
 
-**No number in a proposal comes from a model.**
+**Every number in a proposed change comes from code, not a model.** Numbers the models quote
+in their explanations are checked against the data.
 
 ## Project structure
 
@@ -86,12 +87,14 @@ Key design choices:
 
 ### The rules
 
-| Step | What it does |
+In the order they run:
+
+| Layer | What it does |
 |---|---|
 | 0 | Only compare slots that exist in both years |
-| 1 | Apply the operator's season price list |
 | 2 | Four rules: `quiet`, `underpriced`, `unexposed`, `dependent` |
 | 3 | If several rules fire on one slot, keep one: `unexposed` > `dependent` > `underpriced` > `quiet` |
+| 1 | Apply the operator's season price list to the slots no rule changed, unless the month already uses it or mixes price lists |
 
 Each experience has a caution level (conservative, balanced, aggressive) that makes the
 rules stricter or looser. It never loosens a hard limit.
@@ -116,8 +119,9 @@ planner and reviewer run once each: about 34 model calls when nothing needs a re
 count grows with the number of experiences, and each retry adds a call or two (at most 8
 retries per plan).
 
-A plan costs roughly 8–10 cents and takes about a minute and a half. Most of that time is
-the insights, which run eight at a time.
+A plan for 4 experiences costs about 5–6 cents and takes about two minutes (100–130 seconds).
+About 36 seconds of that is the rules and their data queries, 45–60 seconds the insights,
+which run eight at a time, and the rest the planner and reviewer.
 
 ## Testing
 
@@ -133,7 +137,8 @@ python -m evals.gate            # both, 5 times, against evals/thresholds.json
 pytest                          # all tests; -m "not db" skips database tests
 ```
 
-The evals call the models exactly the way the app does. `python -m scripts.export_feedback`
+The evals call the models through the same client and prompts as the app; their calls aren't
+logged with the app's. `python -m scripts.export_feedback`
 turns edits, rejections and thumbs-downs into eval candidates; someone reviews each one
 before it joins an eval set.
 
@@ -149,6 +154,9 @@ takes the majority answer for each case.
 |---|---|---|---|
 | Grounder | at least 29 of 30 | 0 | at most 1 |
 | Reviewer | at least 8 of 10 | 0 | 0 |
+
+Three reviewer cases are known to be weak (listed in `evals/thresholds.json`). They count
+toward accuracy but not toward bad cases missed or good cases rejected.
 
 The gate only runs when a change can affect the models' answers (the list is in
 `scripts/model_changed.sh`); other changes run the tests only. It runs before every push
@@ -168,7 +176,7 @@ PATCH /api/profile        edit details, switch channels on or off, set the seaso
 ```
 
 An edit is all-or-nothing, and every failing field is named. Switching a channel off stops
-plans proposing it.
+plans moving seats to it.
 
 ## Managing an experience
 
@@ -204,7 +212,7 @@ moved.
 
 ```
 GET    /api/plans           every saved plan, with how many proposals are decided and applied
-DELETE /api/plans/{id}      undo the plan's applied changes, then erase it and its feedback
+DELETE /api/plans/{id}      undo the plan's applied changes, then erase it, its feedback and its audit log entries
 POST   /api/decisions       approve, edit or reject each proposal
 POST   /api/insights/rating thumbs up, or thumbs down with a reason
 POST   /api/apply-plan      apply approved proposals; each succeeds or fails on its own
